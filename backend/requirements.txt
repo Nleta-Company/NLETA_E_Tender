@@ -1,0 +1,11 @@
+Django>=5.2,<5.3
+dj-database-url>=2.3,<3
+django-cors-headers>=4.7,<5
+django-axes>=7,<9
+gunicorn>=23,<24
+psycopg[binary]>=3.2,<4
+python-dotenv>=1.0,<2
+djangorestframework>=3.16,<3.17
+openpyxl>=3.1,<4
+reportlab>=4.2,<5
+whitenoise>=6.9,<7

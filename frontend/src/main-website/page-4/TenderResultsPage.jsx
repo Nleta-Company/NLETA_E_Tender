@@ -1,0 +1,49 @@
+import { FaBullhorn, FaGavel, FaTrophy } from 'react-icons/fa';
+import resultsBanner from '../assets/4_result_update.png';
+
+export default function TenderResultsPage() {
+  return (
+    <section className="results-notices-section" aria-label="Tender results and latest notices">
+      <div className="results-notices-layout">
+        <header className="results-page-banner" style={{ backgroundImage: `url(${resultsBanner})` }}>
+          <FaGavel className="results-page-banner-icon" aria-hidden="true" />
+          <span className="results-page-banner-divider" aria-hidden="true" />
+          <div className="results-page-banner-content">
+            <h1>Tender Results &amp; Updates</h1>
+            <p>Explore awarded lift and escalator projects and the latest procurement decisions.</p>
+          </div>
+        </header>
+
+        <section className="results-panel" aria-labelledby="tender-results-title">
+          <div className="results-panel-heading">
+            <h2 id="tender-results-title"><FaTrophy aria-hidden="true" /> Tender Results</h2>
+          </div>
+          <div className="results-table-scroll">
+            <table className="results-table" id="tender-results-table">
+              <thead>
+                <tr>
+                  <th scope="col">Tender ID <img className="arrow-icon" src="/upand%20down-arrow.png" alt="" aria-hidden="true" /></th>
+                  <th scope="col">Title</th>
+                  <th scope="col">Organization</th>
+                  <th scope="col">Awarded On</th>
+                </tr>
+              </thead>
+              <tbody>
+                  <tr><td className="results-empty-cell" colSpan="4">No tender results are currently published.</td></tr>
+              </tbody>
+            </table>
+          </div>
+        </section>
+
+        <aside className="notices-panel" aria-labelledby="latest-notices-title" id="latest-notices">
+          <div className="results-panel-heading">
+            <h2 id="latest-notices-title"><FaBullhorn aria-hidden="true" /> Latest Notices</h2>
+          </div>
+          <ul className="latest-notices-list" id="latest-notices-list">
+            <li className="latest-notice-empty">No notices are currently published.</li>
+          </ul>
+        </aside>
+      </div>
+    </section>
+  );
+}
