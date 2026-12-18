@@ -18,7 +18,7 @@ class Command(BaseCommand):
         full_name = os.getenv('BOOTSTRAP_ADMIN_FULL_NAME', 'NLETA Administrator').strip()
 
         if not email or not password:
-            raise CommandError('Set BOOTSTRAP_ADMIN_EMAIL and BOOTSTRAP_ADMIN_PASSWORD in backend/.env.')
+            raise CommandError('Set BOOTSTRAP_ADMIN_EMAIL and BOOTSTRAP_ADMIN_PASSWORD in the repository-root .env.')
         if not full_name:
             raise CommandError('BOOTSTRAP_ADMIN_FULL_NAME cannot be empty.')
 

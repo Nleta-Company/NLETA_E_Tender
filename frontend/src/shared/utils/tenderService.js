@@ -2,7 +2,7 @@ import axios from 'axios';
 import { env } from '../../config/env';
 
 const api = axios.create({
-  baseURL: env.authApiBaseUrl,
+  baseURL: env.apiBaseUrl,
   timeout: 10000,
 });
 

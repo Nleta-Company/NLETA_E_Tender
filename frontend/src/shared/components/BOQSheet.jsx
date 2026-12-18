@@ -1,4 +1,5 @@
 import { FiDownload, FiX } from 'react-icons/fi';
+import { apiFileUrl } from '../../config/env';
 import './BOQSheet.css';
 
 const editableColumns = {
@@ -220,7 +221,7 @@ export default function BOQSheet({
               <FiDownload aria-hidden="true" /> {downloading ? 'Preparing…' : 'Download Excel'}
             </button>
           ) : downloadUrl ? (
-            <a href={downloadUrl} download={downloadFilename || `${tender?.tender_reference || tender?.tenderNo || 'tender'}-BOQ.xlsx`}>
+            <a href={apiFileUrl(downloadUrl)} download={downloadFilename || `${tender?.tender_reference || tender?.tenderNo || 'tender'}-BOQ.xlsx`}>
               <FiDownload aria-hidden="true" /> Download Excel
             </a>
           ) : null}

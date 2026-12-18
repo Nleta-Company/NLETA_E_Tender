@@ -16,9 +16,9 @@ services:
       - key: DATABASE_URL
         sync: false
       - key: FRONTEND_ORIGINS
-        sync: false
+        value: https://nleta-e-tender.vercel.app
       - key: CSRF_TRUSTED_ORIGINS
-        sync: false
+        value: https://nleta-e-tender.vercel.app
       - key: SESSION_COOKIE_SECURE
         value: "True"
       - key: CSRF_COOKIE_SECURE

@@ -1,7 +1,5 @@
 .env
 .env.*
-env/.env.*
-!env/.env.*.example
-!backend/.env.example
+!/.env.example
 node_modules/
 dist/

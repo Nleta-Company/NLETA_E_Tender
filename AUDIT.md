@@ -6,6 +6,23 @@ This is the project-wide engineering change log. Backend authentication and data
 **Last updated:** 2026-12-18.  
 **Security:** Never add passwords, OTP values, SMTP credentials, database URLs, secret keys, or personal account data to this log.
 
+### 2026-12-18 — Consolidate local configuration into root .env
+
+- Merged the pre-existing `backend/.env` and Vite's `env/.env.development` into the ignored repository-root `.env`. Parsed values for every pre-existing assignment were compared after the merge; all matched before the redundant source files were removed. No values were displayed or written to this audit.
+- Django now loads the root file; Vite's `envDir` also points to the repository root and explicitly exposes only `VITE_*` values. Production builds reject localhost backend URLs.
+- Replaced the multiple committed example files with the single safe root `.env.example`. Updated setup/error guidance and the Render/Vercel deployment instructions.
+- Validation: Django checks passed from the root configuration; the local `/api/auth/csrf/` request returned 200 with the localhost CORS origin, credential permission, and CSRF cookie; Vite returned localhost API/frontend values and did not expose backend environment variable names. Supabase storage settings were present. The production build passed with a test Render origin and the bundle was checked for backend secrets, localhost API URLs, and duplicate `/api/api`. Build retains the existing large-chunk advisory.
+- Production still requires the actual Render URL in Vercel and production secrets in Render's dashboard; deployed authentication and storage were not tested.
+
+### 2026-12-18 — Centralized local and production frontend environments
+
+- Reused Vite's existing `envDir` (`env/`) and the existing `src/config/env.js`; local development reads ignored `env/.env.development`, and Vercel production reads its Production environment variables (with ignored `.env.production` supported locally if configured).
+- Centralized all five Axios clients, document preview/download URLs, and BOQ downloads on the normalized `VITE_API_BASE_URL`. The config appends `/api` once, supports a supplied `/api` suffix, rejects malformed/non-HTTP URLs, and requires a production backend URL instead of falling back to localhost.
+- Removed duplicate `VITE_AUTH_API_BASE_URL` handling and scattered per-client backend fallbacks. Corrected the development example, added a safe `env/.env.example`, and retained the Vercel production example as a placeholder template.
+- Configured local Vite at `http://localhost:5173` and Render CORS/CSRF origins for `https://nleta-e-tender.vercel.app`; existing secure cookie behavior remains enabled.
+- Verification: local Vite server returned the transformed config with `http://localhost:8000/api` and no Render URL; Django local CORS/CSRF checks passed. Production build with a test Render origin passed; generated JS contained that origin, with no localhost backend, `127.0.0.1:8000`, or `/api/api`. A production build without `VITE_API_BASE_URL` correctly failed early. All five Axios clients use `env.apiBaseUrl`, file links use `apiFileUrl`, and source scan found no direct `fetch` calls or scattered backend origins. Render Blueprint YAML parsed successfully. Build retains the existing large-chunk advisory.
+- Remaining manual setup: enter the actual Render service URL as Vercel `VITE_API_BASE_URL`; populate Render database, SMTP, and Supabase secrets. Live browser cookie/login/upload checks require the deployed services.
+
 ### 2026-12-18 — Render and Vercel deployment preparation
 
 - Added a Render Blueprint for the Django API, with production WSGI serving, static collection, secure-cookie/HTTPS environment settings, and a pre-deploy migration command.

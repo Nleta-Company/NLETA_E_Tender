@@ -124,8 +124,8 @@ function OrganisationAdminRow({ row, runAction }) {
                   {document.is_exempt && <p>Exemption reason: {document.exemption_reason}</p>}
                   {document.rejection_reason && <p className="admin-document-rejection">Rejection reason: {document.rejection_reason}</p>}
                   <div className="admin-table-actions">
-                    {document.preview_url && <a href={document.preview_url} target="_blank" rel="noreferrer"><FiEye /> Preview</a>}
-                    {document.download_url && <a href={document.download_url}><FiDownload /> Download</a>}
+                    {document.preview_url && <a href={adminFileUrl(document.preview_url)} target="_blank" rel="noreferrer"><FiEye /> Preview</a>}
+                    {document.download_url && <a href={adminFileUrl(document.download_url)}><FiDownload /> Download</a>}
                     <button type="button" disabled={busyDocument === document.id || !document.is_complete} onClick={() => reviewDocument(document, 'verify')}><FiCheck /> Verify</button>
                     <input
                       aria-label={`Rejection reason for ${document.title}`}
@@ -347,8 +347,8 @@ function InvestorAdminRow({ row, runAction }) {
                           {document.remarks && <p className="admin-document-rejection">Review remarks: {document.remarks}</p>}
                           {document.reviewed_by_name && <p>Reviewed by {document.reviewed_by_name}{document.reviewed_at ? ` · ${document.reviewed_at.slice(0, 10)}` : ''}</p>}
                           <div className="admin-table-actions">
-                            {document.preview_url && <a href={document.preview_url} target="_blank" rel="noreferrer"><FiEye /> Preview</a>}
-                            {document.download_url && <a href={document.download_url}><FiDownload /> Download</a>}
+                            {document.preview_url && <a href={adminFileUrl(document.preview_url)} target="_blank" rel="noreferrer"><FiEye /> Preview</a>}
+                            {document.download_url && <a href={adminFileUrl(document.download_url)}><FiDownload /> Download</a>}
                             {document.is_current && (
                               <>
                                 <button
@@ -673,7 +673,7 @@ export function AdminAmendmentsPage() {
                     {Object.entries(row.amendment?.new_values || {}).map(([field, value]) => (
                       <p key={field}><strong>{field.replaceAll('_', ' ')}:</strong> {String(row.amendment.previous_values?.[field] ?? 'Not set')} → {String(value)}</p>
                     ))}
-                    {row.amendment?.revised_document_url && <p><a href={`${row.amendment.revised_document_url}?download=1`} target="_blank" rel="noreferrer">Download revised document</a></p>}
+                    {row.amendment?.revised_document_url && <p><a href={adminFileUrl(`${row.amendment.revised_document_url}?download=1`)} target="_blank" rel="noreferrer">Download revised document</a></p>}
                     {row.audit_trail?.map((log) => <p key={log.id}>{log.action} · {log.actor} · {log.created_at?.replace('T', ' ').slice(0, 16)} · {log.summary}</p>)}
                   </details>
                 </td>

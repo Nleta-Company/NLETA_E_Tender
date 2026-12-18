@@ -8,7 +8,8 @@ from django.core.exceptions import ImproperlyConfigured
 from dotenv import load_dotenv
 
 BASE_DIR = Path(__file__).resolve().parent.parent
-load_dotenv(BASE_DIR / '.env')
+PROJECT_ROOT = BASE_DIR.parent
+load_dotenv(PROJECT_ROOT / '.env')
 
 
 def env_bool(name, default=False):
@@ -40,7 +41,7 @@ def infer_supabase_url_from_database_url(database_url):
 
 SECRET_KEY = os.getenv('DJANGO_SECRET_KEY', '').strip()
 if not SECRET_KEY:
-    raise ImproperlyConfigured('Set DJANGO_SECRET_KEY in backend/.env.')
+    raise ImproperlyConfigured('Set DJANGO_SECRET_KEY in the repository-root .env file.')
 
 DEBUG = env_bool('DJANGO_DEBUG', False)
 ALLOWED_HOSTS = env_list('DJANGO_ALLOWED_HOSTS', 'localhost,127.0.0.1')

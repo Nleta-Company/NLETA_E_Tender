@@ -1,12 +1,8 @@
 import axios from 'axios';
 import { env } from '../../config/env';
 
-const defaultAuthApiBaseUrl = typeof window === 'undefined'
-  ? 'http://127.0.0.1:8000/api'
-  : `http://${window.location.hostname}:8000/api`;
-
 const authApi = axios.create({
-  baseURL: env.authApiBaseUrl || defaultAuthApiBaseUrl,
+  baseURL: env.apiBaseUrl,
   timeout: 10000,
   withCredentials: true,
   headers: { 'Content-Type': 'application/json' },

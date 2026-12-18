@@ -2,9 +2,7 @@ import axios from 'axios';
 import { env } from '../../config/env';
 
 const investorApi = axios.create({
-  baseURL: env.authApiBaseUrl || (typeof window === 'undefined'
-    ? 'http://127.0.0.1:8000/api'
-    : `http://${window.location.hostname}:8000/api`),
+  baseURL: env.apiBaseUrl,
   timeout: 15000,
   withCredentials: true,
 });

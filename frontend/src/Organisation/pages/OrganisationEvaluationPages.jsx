@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import { FiAlertCircle, FiArrowLeft, FiArrowRight, FiCheckCircle, FiClock, FiDownload, FiFileText, FiLock, FiRefreshCw, FiSearch, FiUnlock, FiX } from 'react-icons/fi';
 import InvestorProfileAvatar from '../../Investor/components/InvestorProfileAvatar';
 import { organisationDownload, organisationGet, organisationUpload, organisationWrite } from '../../shared/auth/organisationApi';
+import { apiFileUrl } from '../../config/env';
 
 const FINANCIAL_DECISIONS = [
   ['pending', 'Pending'],
@@ -126,8 +127,8 @@ function DocumentLink({ title, name, previewUrl, downloadUrl, metadata }) {
         <small>{[name, metadata].filter(Boolean).join(' · ') || 'Securely submitted document'}</small>
       </div>
       <div className="organisation-evaluation-document-actions">
-        {previewUrl && <a href={previewUrl} target="_blank" rel="noreferrer">Preview</a>}
-        {downloadUrl && <a href={downloadUrl}>Download</a>}
+        {previewUrl && <a href={apiFileUrl(previewUrl)} target="_blank" rel="noreferrer">Preview</a>}
+        {downloadUrl && <a href={apiFileUrl(downloadUrl)}>Download</a>}
       </div>
     </article>
   );

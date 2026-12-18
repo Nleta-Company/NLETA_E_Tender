@@ -86,12 +86,12 @@ def _email_delivery_error(exc):
         if settings.EMAIL_HOST.lower() in {'smtp.gmail.com', 'smtp.googlemail.com'}:
             message = (
                 'Gmail rejected SMTP authentication. Generate a valid Google App Password, '
-                'update EMAIL_HOST_PASSWORD in backend/.env, and restart the backend.'
+                'update EMAIL_HOST_PASSWORD in the repository-root .env, and restart the backend.'
             )
         else:
             message = (
                 'The SMTP server rejected authentication. Check EMAIL_HOST_USER and '
-                'EMAIL_HOST_PASSWORD in backend/.env.'
+                'EMAIL_HOST_PASSWORD in the repository-root .env.'
             )
         return EmailDeliveryError(message)
     return EmailDeliveryError('The verification email could not be sent. Check the SMTP settings.')
@@ -121,7 +121,7 @@ def issue_email_otp(challenge, email, full_name):
         (settings.EMAIL_HOST, settings.EMAIL_HOST_USER, settings.EMAIL_HOST_PASSWORD, settings.DEFAULT_FROM_EMAIL)
     ):
         raise EmailConfigurationError(
-            'Email delivery is not configured. Set EMAIL_HOST_USER and EMAIL_HOST_PASSWORD in backend/.env.'
+            'Email delivery is not configured. Set EMAIL_HOST_USER and EMAIL_HOST_PASSWORD in the repository-root .env.'
         )
 
     code = f'{secrets.randbelow(100_000):05d}'

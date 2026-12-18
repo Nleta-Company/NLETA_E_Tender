@@ -10,6 +10,7 @@ import {
 import InvestorProfileAvatar from '../../Investor/components/InvestorProfileAvatar';
 import { nletaContactDetails } from '../../shared/config/contactDetails';
 import { useAuth } from '../../shared/auth/AuthContext';
+import { apiFileUrl } from '../../config/env';
 import CopyableValue from '../../shared/components/CopyableValue';
 import BOQSheet from '../../shared/components/BOQSheet';
 import ProfileAvatar from '../../shared/components/ProfileAvatar';
@@ -148,9 +149,9 @@ function OrganisationDocumentCard({ requirement, document, busy, editable, uploa
       {hasFile ? (
         <div className="organisation-document-thumbnail" aria-hidden="true">
           {document.file_type === 'application/pdf'
-            ? <iframe title="" tabIndex={-1} src={document.preview_url} />
+            ? <iframe title="" tabIndex={-1} src={apiFileUrl(document.preview_url)} />
             : document.file_type?.startsWith('image/')
-              ? <img src={document.preview_url} alt="" />
+              ? <img src={apiFileUrl(document.preview_url)} alt="" />
               : <div className="organisation-document-thumbnail-placeholder"><FiFileText /></div>}
           <div className="organisation-document-thumbnail-blur" />
           <span>{document.file_type === 'application/pdf' ? 'PDF' : 'IMAGE'}</span>
@@ -204,7 +205,7 @@ function OrganisationDocumentCard({ requirement, document, busy, editable, uploa
             </button>
           )}
           {hasFile && (
-            <a className="organisation-document-link" href={document.download_url} onClick={(event) => event.stopPropagation()} aria-label={`Download ${requirement.title}`}>
+            <a className="organisation-document-link" href={apiFileUrl(document.download_url)} onClick={(event) => event.stopPropagation()} aria-label={`Download ${requirement.title}`}>
               <FiDownload /> Download
             </a>
           )}
@@ -746,15 +747,15 @@ export function OrganisationProfilePage() {
             <header className="organisation-document-viewer-header">
               <div><span>Supporting document</span><strong id="document-preview-title">{previewDocument.file_name}</strong></div>
               <div>
-                {previewDocument.download_url && <a className="organisation-document-link" href={previewDocument.download_url}><FiDownload /> Download</a>}
+                {previewDocument.download_url && <a className="organisation-document-link" href={apiFileUrl(previewDocument.download_url)}><FiDownload /> Download</a>}
                 <button type="button" className="organisation-dialog-close" onClick={() => setPreviewDocument(null)} aria-label="Close document preview"><FiX /></button>
               </div>
             </header>
             <div className="organisation-document-viewer-canvas">
               {previewDocument.file_type === 'application/pdf'
-                ? <iframe title={`Preview ${previewDocument.file_name}`} src={previewDocument.preview_url} />
+                ? <iframe title={`Preview ${previewDocument.file_name}`} src={apiFileUrl(previewDocument.preview_url)} />
                 : previewDocument.file_type?.startsWith('image/')
-                  ? <img src={previewDocument.preview_url} alt={previewDocument.file_name} />
+                  ? <img src={apiFileUrl(previewDocument.preview_url)} alt={previewDocument.file_name} />
                   : <div className="organisation-document-viewer-unsupported"><FiFileText /><strong>Preview not available</strong><span>Download the file to view this document.</span></div>}
             </div>
             <footer className="organisation-document-viewer-caption">
@@ -1740,9 +1741,9 @@ export function AmendmentsPage() {
                 </div>
               )}
               {item.revised_bid_submission_deadline && <p className="organisation-amendment-deadline">{item.status === 'published' ? 'Current revised deadline' : 'Requested deadline'}: {item.revised_bid_submission_deadline.replace('T', ' ').slice(0, 16)}</p>}
-              {item.replaces_attachment && <p className="organisation-amendment-document">Replaces <a href={item.replaces_attachment.download_url} target="_blank" rel="noreferrer">{item.replaces_attachment.title}</a></p>}
-              {item.revised_document_url && <p className="organisation-amendment-document">Revised document: <a href={`${item.revised_document_url}?download=1`} target="_blank" rel="noreferrer">{item.revised_document_title || 'Download document'}</a></p>}
-              {item.supporting_documents?.map((document) => <p className="organisation-amendment-document" key={document.id}>Supporting document: <a href={`${document.download_url}?download=1`} target="_blank" rel="noreferrer">{document.title}</a></p>)}
+              {item.replaces_attachment && <p className="organisation-amendment-document">Replaces <a href={apiFileUrl(item.replaces_attachment.download_url)} target="_blank" rel="noreferrer">{item.replaces_attachment.title}</a></p>}
+              {item.revised_document_url && <p className="organisation-amendment-document">Revised document: <a href={apiFileUrl(`${item.revised_document_url}?download=1`)} target="_blank" rel="noreferrer">{item.revised_document_title || 'Download document'}</a></p>}
+              {item.supporting_documents?.map((document) => <p className="organisation-amendment-document" key={document.id}>Supporting document: <a href={apiFileUrl(`${document.download_url}?download=1`)} target="_blank" rel="noreferrer">{document.title}</a></p>)}
               {item.review_remarks && <p className="organisation-amendment-review">Admin decision: {item.review_remarks}</p>}
               <footer>
                 {item.status === 'published'
@@ -1943,8 +1944,8 @@ export function ReceivedBidsPage() {
                       <strong>Submitted documents</strong>
                       {bid.documents?.length ? bid.documents.map((document) => (
                         <p key={document.id}>
-                          {document.category}: <a href={document.preview_url} target="_blank" rel="noreferrer">View</a>
-                          {' · '}<a href={document.download_url}>Download</a>
+                          {document.category}: <a href={apiFileUrl(document.preview_url)} target="_blank" rel="noreferrer">View</a>
+                          {' · '}<a href={apiFileUrl(document.download_url)}>Download</a>
                         </p>
                       )) : <p>No technical documents uploaded.</p>}
                     </div>

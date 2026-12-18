@@ -1,10 +1,8 @@
 import axios from 'axios';
-import { env } from '../../config/env';
+import { apiFileUrl, env } from '../../config/env';
 
 const adminApi = axios.create({
-  baseURL: env.authApiBaseUrl || (typeof window === 'undefined'
-    ? 'http://127.0.0.1:8000/api'
-    : `http://${window.location.hostname}:8000/api`),
+  baseURL: env.apiBaseUrl,
   timeout: 15000,
   withCredentials: true,
 });
@@ -34,13 +32,7 @@ export function adminDownload(path) {
 }
 
 export function adminFileUrl(fileUrl) {
-  if (!fileUrl) return '';
-  const apiBase = new URL(adminApi.defaults.baseURL, window.location.origin);
-  const file = new URL(fileUrl, apiBase);
-  if (file.pathname.startsWith('/api/')) {
-    return `${apiBase.origin}${file.pathname}${file.search}${file.hash}`;
-  }
-  return file.href;
+  return apiFileUrl(fileUrl);
 }
 
 export function adminPost(path, data, requestOptions) {

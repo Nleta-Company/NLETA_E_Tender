@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { FiDownload, FiEye, FiRefreshCw } from 'react-icons/fi';
-import { adminGet, adminPost } from '../../services/adminApi';
+import { adminFileUrl, adminGet, adminPost } from '../../services/adminApi';
 
 const STATUS_LABELS = {
   payment_approved: 'Payment verified - review needed',
@@ -114,8 +114,8 @@ export function TenderDetails({ detail }) {
         {attachments.length ? attachments.map((attachment) => (
           <article className="admin-publication-file" key={attachment.id}>
             <div><strong>{attachment.title}</strong><span>{attachment.category || 'Supporting document'} · {displayValue(attachment.uploaded_at)}</span></div>
-            <a href={attachment.preview_url} target="_blank" rel="noreferrer"><FiEye /> Preview</a>
-            <a href={attachment.download_url}><FiDownload /> Download</a>
+            <a href={adminFileUrl(attachment.preview_url)} target="_blank" rel="noreferrer"><FiEye /> Preview</a>
+            <a href={adminFileUrl(attachment.download_url)}><FiDownload /> Download</a>
           </article>
         )) : <p>No tender attachments submitted.</p>}
       </section>
@@ -132,15 +132,15 @@ export function TenderDetails({ detail }) {
             {payment.payment_screenshot_url ? (
               <div className="admin-publication-file">
                 <strong>Payment screenshot</strong>
-                <a href={payment.payment_screenshot_url} target="_blank" rel="noreferrer"><FiEye /> Preview</a>
-                <a href={payment.payment_screenshot_download_url}><FiDownload /> Download</a>
+                <a href={adminFileUrl(payment.payment_screenshot_url)} target="_blank" rel="noreferrer"><FiEye /> Preview</a>
+                <a href={adminFileUrl(payment.payment_screenshot_download_url)}><FiDownload /> Download</a>
               </div>
             ) : <p>No payment proof submitted.</p>}
             {payment.receipt_url && (
               <div className="admin-publication-file">
                 <strong>Payment receipt</strong>
-                <a href={payment.receipt_url} target="_blank" rel="noreferrer"><FiEye /> Preview</a>
-                <a href={payment.receipt_download_url}><FiDownload /> Download</a>
+                <a href={adminFileUrl(payment.receipt_url)} target="_blank" rel="noreferrer"><FiEye /> Preview</a>
+                <a href={adminFileUrl(payment.receipt_download_url)}><FiDownload /> Download</a>
               </div>
             )}
           </div>

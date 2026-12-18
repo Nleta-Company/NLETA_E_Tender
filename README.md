@@ -12,9 +12,9 @@ For Render + Vercel deployment, see the [deployment guide](./DEPLOYMENT.md).
 
 ## Authentication backend
 
-The backend uses Django, Supabase PostgreSQL, SMTP email OTP verification, and server-side sessions. Follow the [backend setup guide](./backend/README.md) to create the local environment, configure Supabase and Gmail SMTP, run migrations, and provision the initial admin account.
+The backend uses Django, Supabase PostgreSQL, SMTP email OTP verification, and server-side sessions. Both Django and Vite read local configuration from the repository-root `.env`; Vite exposes only `VITE_*` variables to the browser. Follow the [backend setup guide](./backend/README.md) to prepare the root environment, run migrations, and provision the initial admin account.
 
-Copy `env/.env.development.example` to `env/.env.local` and set `VITE_AUTH_API_BASE_URL` to the Django API URL. For local development, start Django at `http://localhost:8000` and the frontend at `http://localhost:5173`.
+For local development, create the root `.env` from `.env.example` only if it does not already exist. Then run Django at `http://localhost:8000` and `npm run dev` from `frontend` for the frontend at `http://localhost:5173`. For production, Render receives backend variables in its dashboard and Vercel receives only `VITE_*` variables. See [DEPLOYMENT.md](./DEPLOYMENT.md).
 
 ## Investor BOQ workflow
 

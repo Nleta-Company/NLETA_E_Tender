@@ -15,6 +15,7 @@ import {
 import InvestorProfileAvatar from '../components/InvestorProfileAvatar';
 import InvestorTenderCard from '../components/InvestorTenderCard';
 import BOQSheet from '../../shared/components/BOQSheet';
+import { apiFileUrl } from '../../config/env';
 import {
   investorDelete,
   investorDownload,
@@ -422,9 +423,9 @@ export function InvestorClarificationsPage() {
             <p><strong>{item.submitted_by_role === 'organisation' ? 'Organisation request:' : 'Your question:'}</strong> {item.query}</p>
             <p><strong>Status:</strong> {String(item.status || 'open').replaceAll('_', ' ')}</p>
             {item.deadline && <p><strong>Deadline:</strong> {new Date(item.deadline).toLocaleString('en-IN')}</p>}
-            {item.attachment_download_url && <p><a href={item.attachment_download_url}>Download request attachment</a></p>}
+            {item.attachment_download_url && <p><a href={apiFileUrl(item.attachment_download_url)}>Download request attachment</a></p>}
             {item.response && <p><strong>Response:</strong> {item.response}</p>}
-            {item.response_attachment_download_url && <p><a href={item.response_attachment_download_url}>Download response attachment</a></p>}
+            {item.response_attachment_download_url && <p><a href={apiFileUrl(item.response_attachment_download_url)}>Download response attachment</a></p>}
             {item.submitted_by_role === 'organisation' && ['open', 'further_review'].includes(item.status) && (
               <form className="investor-form-grid" onSubmit={(event) => respond(event, item)}>
                 <label className="investor-field investor-field--wide"><span>Your response</span><textarea name="response" rows="3" required /></label>
@@ -463,7 +464,7 @@ export function InvestorCorrigendumPage() {
           <header><Link to={`/investor/tenders/${row.tender}`}>{row.tender_reference} — Amendment No. {row.amendment_number}</Link><span>{row.issue_date}</span></header>
           <strong>{row.reason}</strong><p>{row.details}</p>
           {row.revised_bid_submission_deadline && <small>Revised deadline: {row.revised_bid_submission_deadline.replace('T', ' ').slice(0, 16)}</small>}
-          {row.revised_document_url && <a href={`${row.revised_document_url}?download=1`} target="_blank" rel="noreferrer">{row.revised_document_title || 'Download revised document'}</a>}
+          {row.revised_document_url && <a href={apiFileUrl(`${row.revised_document_url}?download=1`)} target="_blank" rel="noreferrer">{row.revised_document_title || 'Download revised document'}</a>}
         </article>)}
         {!rows.length && !error && <p>No corrigendum records.</p>}
       </Panel>
@@ -621,8 +622,8 @@ export function InvestorAwardsPage() {
             {row.remarks && <p className="investor-award-remarks"><strong>Organisation remarks:</strong> {row.remarks}</p>}
             {(row.letter_of_award || row.work_order) && (
               <div className="investor-award-documents">
-                {row.letter_of_award && <a href={row.letter_of_award.url}>{row.letter_of_award.name || 'Download Letter of Award'}</a>}
-                {row.work_order && <a href={row.work_order.url}>{row.work_order.name || 'Download work order'}</a>}
+                {row.letter_of_award && <a href={apiFileUrl(row.letter_of_award.url)}>{row.letter_of_award.name || 'Download Letter of Award'}</a>}
+                {row.work_order && <a href={apiFileUrl(row.work_order.url)}>{row.work_order.name || 'Download work order'}</a>}
               </div>
             )}
           </article>
@@ -1349,9 +1350,9 @@ export function InvestorProfilePage() {
             </header>
             <div className="investor-document-viewer-canvas">
               {previewDocument.file_type === 'application/pdf'
-                ? <iframe title={`Preview ${previewDocument.file_name}`} src={previewDocument.preview_url} />
+                ? <iframe title={`Preview ${previewDocument.file_name}`} src={apiFileUrl(previewDocument.preview_url)} />
                 : previewDocument.file_type?.startsWith('image/')
-                  ? <img src={previewDocument.preview_url} alt={previewDocument.file_name} />
+                  ? <img src={apiFileUrl(previewDocument.preview_url)} alt={previewDocument.file_name} />
                   : <div><FiFileText /><strong>Preview not available</strong><span>Download the file to view this document.</span></div>}
             </div>
             <footer><strong>{previewDocument.title}</strong><span>{previewDocument.file_name}</span></footer>
@@ -1514,8 +1515,8 @@ function TenderResourceLinks({
           {otherAttachments.map((attachment) => (
             <div key={attachment.id}>
               <span>{attachment.title}</span>
-              <a href={attachment.preview_url || attachment.download_url} target="_blank" rel="noreferrer">View</a>
-              <a href={attachment.download_url}>Download</a>
+              <a href={apiFileUrl(attachment.preview_url || attachment.download_url)} target="_blank" rel="noreferrer">View</a>
+              <a href={apiFileUrl(attachment.download_url)}>Download</a>
             </div>
           ))}
         </details>
@@ -1898,7 +1899,7 @@ export function InvestorTenderDetailsPage() {
           {otherAttachments.length > 0 && (
             <div className="investor-detail-copy">
               <h3>Tender documents</h3>
-              {otherAttachments.map((item) => <p key={item.id}><a href={item.download_url} target="_blank" rel="noreferrer">{item.title}</a></p>)}
+              {otherAttachments.map((item) => <p key={item.id}><a href={apiFileUrl(item.download_url)} target="_blank" rel="noreferrer">{item.title}</a></p>)}
             </div>
           )}
           <div className="investor-detail-copy" id="boq">
@@ -1954,9 +1955,9 @@ export function InvestorTenderDetailsPage() {
                 )}
                 {item.deadline_change_explanation && <p><b>Deadline change explanation:</b> {item.deadline_change_explanation}</p>}
                 {item.revised_bid_submission_deadline && <p><b>Revised deadline:</b> {item.revised_bid_submission_deadline.replace('T', ' ').slice(0, 16)}</p>}
-                {item.revised_document_url && <p><a href={`${item.revised_document_url}?download=1`} target="_blank" rel="noreferrer">{item.revised_document_title || 'Download revised tender document'}</a></p>}
+                {item.revised_document_url && <p><a href={apiFileUrl(`${item.revised_document_url}?download=1`)} target="_blank" rel="noreferrer">{item.revised_document_title || 'Download revised tender document'}</a></p>}
                 {item.replaces_attachment && <p><b>Replaces:</b> {item.replaces_attachment.title}</p>}
-                {item.supporting_documents?.map((document) => <p key={document.id}><a href={`${document.download_url}?download=1`} target="_blank" rel="noreferrer">{document.title}</a></p>)}
+                {item.supporting_documents?.map((document) => <p key={document.id}><a href={apiFileUrl(`${document.download_url}?download=1`)} target="_blank" rel="noreferrer">{document.title}</a></p>)}
               </article>
             )) : <p>No published amendments for this tender.</p>}
           </div>

@@ -8,6 +8,12 @@
 
 The Render Blueprint uses the existing Supabase database URL; it does not provision a new database. Applying its pre-deploy command runs Django migrations. Do not apply it until the selected database and backup are confirmed.
 
+## Local environment
+
+Use one ignored repository-root `.env` for local development. Django loads it with `python-dotenv`; Vite's `envDir` also points to the repository root and its `envPrefix` is restricted to `VITE_`, so Django secrets are not included in browser code. Existing local credentials were consolidated from the prior backend and frontend env files without changing their values.
+
+The root `.env.example` is the only committed environment template. To bootstrap a fresh checkout, copy it once to `.env` and fill in the required local values. In this existing checkout the root `.env` has already been created using the existing configured values. Start Django at `http://localhost:8000`, then run `npm run dev` from `frontend` for `http://localhost:5173`. The centralized frontend config appends `/api` once.
+
 ## 1. Deploy the backend to Render
 
 1. Push this project to a Git provider connected to Render.
@@ -31,12 +37,13 @@ To create the initial Admin, temporarily set `BOOTSTRAP_ADMIN_EMAIL` and `BOOTST
 1. Import the same repository into Vercel.
 2. Set the project **Root Directory** to `frontend`; use `npm run build` and `dist` as the build command and output directory.
 3. Set these Vercel environment variables for the Production environment:
-   - `VITE_API_BASE_URL=https://<your-render-host>/api`
-   - `VITE_AUTH_API_BASE_URL=https://<your-render-host>/api`
-   - `VITE_FRONTEND_URL=https://<your-frontend-host>` (informational)
+   - `VITE_API_BASE_URL=https://<your-render-host>` (the centralized frontend configuration appends `/api`)
+   - `VITE_FRONTEND_URL=https://nleta-e-tender.vercel.app` (informational)
 4. Set the final frontend origin in Render's `FRONTEND_ORIGINS` and `CSRF_TRUSTED_ORIGINS`, then redeploy the backend and frontend after changing environment variables.
 
-The `VITE_*` variables are embedded in the public frontend build; never put credentials or private keys in them. `VITE_AUTH_API_BASE_URL` can use the same URL as `VITE_API_BASE_URL`; the frontend also falls back to the latter for authentication and API requests.
+The `VITE_*` variables are embedded in the public frontend build; never put credentials or private keys in them. The frontend uses one centralized API base URL for all API clients and adds `/api` once, whether the configured origin is entered with or without that suffix. The Render origin must be configured for each Vercel environment that will be built.
+
+The Render Blueprint already sets `FRONTEND_ORIGINS` and `CSRF_TRUSTED_ORIGINS` to `https://nleta-e-tender.vercel.app`, and configures secure cookies with `SameSite=None` for the split Vercel/Render origins. Add `DATABASE_URL`, SMTP credentials, and Supabase storage settings in Render's Environment page; never put those secrets in Vercel.
 
 ## Before launch
 
