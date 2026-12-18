@@ -6,6 +6,13 @@ This is the project-wide engineering change log. Backend authentication and data
 **Last updated:** 2026-12-18.  
 **Security:** Never add passwords, OTP values, SMTP credentials, database URLs, secret keys, or personal account data to this log.
 
+### 2026-12-18 — Fix Render static collection configuration
+
+- Made `STATIC_ROOT = BASE_DIR / 'staticfiles'` unconditional alongside `STATIC_URL`, leaving the existing production static storage configuration unchanged.
+- Confirmed WhiteNoise middleware is already configured exactly once immediately after Django `SecurityMiddleware`; no middleware change was needed.
+- Confirmed `render.yaml` already pins `PYTHON_VERSION` to `3.13.4`; no Render configuration change was needed.
+- Validation: `python manage.py check` passed with no issues; `python manage.py collectstatic --noinput` copied 163 static files successfully.
+
 ### 2026-12-18 — Consolidate local configuration into root .env
 
 - Merged the pre-existing `backend/.env` and Vite's `env/.env.development` into the ignored repository-root `.env`. Parsed values for every pre-existing assignment were compared after the merge; all matched before the redundant source files were removed. No values were displayed or written to this audit.
