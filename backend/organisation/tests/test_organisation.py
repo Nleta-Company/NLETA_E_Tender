@@ -344,8 +344,11 @@ class OrganisationBackendTests(TestCase):
         self.profile.refresh_from_db()
         self.assertEqual(self.profile.official_email, self.owner.email)
 
-    @patch('organisation.views.store_organisation_file', return_value='organisation/1/logo/profile.png')
-    def test_profile_logo_upload_is_saved_and_returned_as_private_url(self, store_file):
+    @patch(
+        'organisation.views.upload_supabase_private_file',
+        return_value='organisation/1/logo/20261219/profile.png',
+    )
+    def test_profile_logo_upload_is_saved_only_after_private_storage_confirms_it(self, upload_file):
         logo = SimpleUploadedFile(
             'organisation-logo.png',
             b'\x89PNG\r\n\x1a\nvalid-test-image',
@@ -357,10 +360,17 @@ class OrganisationBackendTests(TestCase):
             format='multipart',
         )
         self.assertEqual(response.status_code, 200)
-        self.assertTrue(response.data['logo'].endswith('/logo/profile.png'))
+        self.assertTrue(response.data['logo'].endswith('/logo/20261219/profile.png'))
         self.assertIn(f'/organisation/private-files/profile/{self.profile.pk}/logo/', response.data['logo_url'])
         self.assertTrue(response.data['logo_url'].endswith('?inline=1'))
-        store_file.assert_called_once()
+        upload_file.assert_called_once()
+        self.assertEqual(
+            upload_file.call_args.args[0].name,
+            'organisation-logo.png',
+        )
+        self.assertEqual(upload_file.call_args.args[1], f'organisation/{self.profile.pk}/logo')
+        self.profile.refresh_from_db()
+        self.assertEqual(self.profile.logo.name, 'organisation/1/logo/20261219/profile.png')
 
         invalid_logo = SimpleUploadedFile(
             'organisation-logo.png',
@@ -374,6 +384,28 @@ class OrganisationBackendTests(TestCase):
         )
         self.assertEqual(invalid.status_code, 400)
         self.assertIn('logo', invalid.data)
+
+    @patch('organisation.views.upload_supabase_private_file', return_value=None)
+    def test_profile_logo_upload_without_private_storage_preserves_existing_logo(self, upload_file):
+        self.profile.logo = 'organisation/1/logo/existing.png'
+        self.profile.save(update_fields=['logo'])
+        logo = SimpleUploadedFile(
+            'new-logo.png',
+            b'\x89PNG\r\n\x1a\nvalid-test-image',
+            content_type='image/png',
+        )
+
+        response = self.client_for(self.owner).post(
+            '/api/organisation/profile/logo/',
+            {'logo': logo},
+            format='multipart',
+        )
+
+        self.assertEqual(response.status_code, 503)
+        self.assertEqual(response.data['code'], 'logo_storage_unavailable')
+        self.profile.refresh_from_db()
+        self.assertEqual(self.profile.logo.name, 'organisation/1/logo/existing.png')
+        upload_file.assert_called_once()
 
     def test_profile_isolated_from_another_organisation(self):
         client = self.client_for(self.owner)

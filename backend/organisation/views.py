@@ -2902,7 +2902,17 @@ class ProfileLogoView(APIView):
         profile = get_profile(request)
         logo = request.FILES.get('logo')
         validate_profile_logo(logo)
-        profile.logo = store_organisation_file(logo, f'organisation/{profile.pk}/logo')
+        try:
+            object_path = upload_supabase_private_file(logo, f'organisation/{profile.pk}/logo')
+        except (URLError, OSError, TimeoutError, ValueError):
+            logger.exception('Could not upload the Organisation logo to private Supabase Storage.')
+            return Response({'detail': 'Logo storage upload failed. Please retry.'}, status=502)
+        if not object_path:
+            return Response({
+                'detail': 'Logo was not saved: private Supabase storage is not configured.',
+                'code': 'logo_storage_unavailable',
+            }, status=503)
+        profile.logo = object_path
         profile.save(update_fields=['logo', 'updated_at'])
         add_audit_log(profile, request.user, 'organisation_logo_uploaded', profile, 'Organisation logo uploaded.')
         return Response(OrganisationProfileSerializer(profile, context={'request': request}).data)

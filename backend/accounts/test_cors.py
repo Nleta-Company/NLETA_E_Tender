@@ -1,5 +1,5 @@
 from django.conf import settings
-from django.test import SimpleTestCase
+from django.test import SimpleTestCase, override_settings
 
 
 PRODUCTION_FRONTEND_ORIGIN = 'https://nleta-e-tender.vercel.app'
@@ -43,3 +43,12 @@ class ProductionCorsTests(SimpleTestCase):
         self.assertIn('GET', response['Access-Control-Allow-Methods'])
         self.assertIn('content-type', response['Access-Control-Allow-Headers'])
         self.assertIn('x-csrftoken', response['Access-Control-Allow-Headers'])
+
+    @override_settings(CSRF_COOKIE_SECURE=True, CSRF_COOKIE_SAMESITE='None')
+    def test_csrf_bootstrap_sets_secure_cross_site_cookie_attributes(self):
+        response = self.client.get('/api/auth/csrf/')
+
+        self.assertEqual(response.status_code, 200)
+        csrf_cookie = response.cookies[settings.CSRF_COOKIE_NAME]
+        self.assertTrue(csrf_cookie['secure'])
+        self.assertEqual(csrf_cookie['samesite'], 'None')
