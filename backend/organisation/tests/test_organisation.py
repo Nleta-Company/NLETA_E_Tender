@@ -407,6 +407,30 @@ class OrganisationBackendTests(TestCase):
         self.assertEqual(self.profile.logo.name, 'organisation/1/logo/existing.png')
         upload_file.assert_called_once()
 
+    @patch(
+        'organisation.views.upload_supabase_private_file',
+        side_effect=OSError('Supabase upload failed'),
+    )
+    def test_profile_logo_storage_error_preserves_existing_logo(self, upload_file):
+        self.profile.logo = 'organisation/1/logo/existing.png'
+        self.profile.save(update_fields=['logo'])
+        logo = SimpleUploadedFile(
+            'replacement.png',
+            b'\x89PNG\r\n\x1a\nvalid-test-image',
+            content_type='image/png',
+        )
+
+        response = self.client_for(self.owner).post(
+            '/api/organisation/profile/logo/',
+            {'logo': logo},
+            format='multipart',
+        )
+
+        self.assertEqual(response.status_code, 502)
+        self.profile.refresh_from_db()
+        self.assertEqual(self.profile.logo.name, 'organisation/1/logo/existing.png')
+        upload_file.assert_called_once()
+
     def test_profile_isolated_from_another_organisation(self):
         client = self.client_for(self.owner)
         response = client.patch('/api/organisation/profile/', {

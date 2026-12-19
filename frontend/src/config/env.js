@@ -1,7 +1,7 @@
 function normalizeApiBaseUrl(value) {
   if (!value) {
     if (import.meta.env.DEV) return 'http://localhost:8000/api';
-    throw new Error('VITE_API_BASE_URL must be set to the production backend URL.');
+    throw new Error('VITE_API_BASE_URL must be configured for this environment.');
   }
 
   let url;
@@ -21,7 +21,9 @@ function normalizeApiBaseUrl(value) {
   return `${url.origin}/api`;
 }
 
-const apiBaseUrl = normalizeApiBaseUrl(import.meta.env.VITE_API_BASE_URL);
+const apiBaseUrl = import.meta.env.PROD
+  ? `${window.location.origin}/api`
+  : normalizeApiBaseUrl(import.meta.env.VITE_API_BASE_URL);
 
 export function apiFileUrl(fileUrl) {
   if (!fileUrl) return '';

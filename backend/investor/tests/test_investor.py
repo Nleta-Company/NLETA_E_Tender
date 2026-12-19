@@ -346,6 +346,53 @@ class InvestorPanelTests(TestCase):
         self.assertEqual(profile.profile_image.name, 'investor/1/profile-image/avatar.png')
         upload_image.assert_called_once()
 
+    @patch(
+        'investor.views.upload_supabase_private_file',
+        side_effect=OSError('Supabase upload failed'),
+    )
+    def test_profile_image_upload_error_preserves_existing_image(self, upload_image):
+        profile = InvestorCompanyProfile.objects.create(
+            owner=self.investor,
+            legal_company_name='Lift Company Pvt Ltd',
+            profile_image='investor/1/profile-image/existing.png',
+        )
+
+        response = self.client_for(self.investor).post('/api/investor/profile/image/', {
+            'image': SimpleUploadedFile(
+                'replacement.png',
+                b'\x89PNG\r\n\x1a\nimage-content',
+                content_type='image/png',
+            ),
+        }, format='multipart')
+
+        self.assertEqual(response.status_code, 502)
+        profile.refresh_from_db()
+        self.assertEqual(profile.profile_image.name, 'investor/1/profile-image/existing.png')
+        upload_image.assert_called_once()
+
+    @override_settings(
+        SUPABASE_URL='https://storage.example.test',
+        SUPABASE_SERVICE_ROLE_KEY='test-service-key',
+        SUPABASE_STORAGE_BUCKET='private-documents',
+    )
+    @patch(
+        'investor.views.create_supabase_signed_url',
+        side_effect=OSError('Supabase signing failed'),
+    )
+    def test_signed_profile_image_storage_error_returns_502(self, sign_image):
+        InvestorCompanyProfile.objects.create(
+            owner=self.investor,
+            legal_company_name='Lift Company Pvt Ltd',
+            profile_image='investor/1/profile-image/avatar.png',
+        )
+
+        response = self.client_for(self.investor).get(
+            '/api/investor/profile/image/?signed=1',
+        )
+
+        self.assertEqual(response.status_code, 502)
+        sign_image.assert_called_once_with('investor/1/profile-image/avatar.png')
+
     @patch('investor.views.upload_supabase_private_file')
     def test_investor_profile_image_rejects_non_image_upload(self, upload_image):
         response = self.client_for(self.investor).post('/api/investor/profile/image/', {
@@ -540,6 +587,41 @@ class InvestorPanelTests(TestCase):
         self.assertEqual(response.status_code, 503)
         self.assertEqual(response.data['code'], 'document_storage_unavailable')
         self.assertFalse(InvestorDocument.objects.exists())
+        upload_file.assert_called_once()
+
+    @patch(
+        'investor.views.upload_supabase_private_file',
+        side_effect=OSError('Supabase upload failed'),
+    )
+    def test_document_storage_error_preserves_existing_document(self, upload_file):
+        profile = InvestorCompanyProfile.objects.create(
+            owner=self.investor,
+            legal_company_name='Lift Company Pvt Ltd',
+        )
+        existing = InvestorDocument.objects.create(
+            profile=profile,
+            document_type='company_registration',
+            title='Company Registration',
+            file='investor/1/company-documents/existing.pdf',
+            original_filename='existing.pdf',
+            is_current=True,
+        )
+
+        response = self.client_for(self.investor).post('/api/investor/documents/', {
+            'document_type': 'company_registration',
+            'title': 'Company Registration',
+            'file': SimpleUploadedFile(
+                'replacement.pdf',
+                b'%PDF-1.7 replacement',
+                content_type='application/pdf',
+            ),
+        }, format='multipart')
+
+        self.assertEqual(response.status_code, 502)
+        existing.refresh_from_db()
+        self.assertTrue(existing.is_current)
+        self.assertEqual(existing.file.name, 'investor/1/company-documents/existing.pdf')
+        self.assertEqual(InvestorDocument.objects.filter(profile=profile).count(), 1)
         upload_file.assert_called_once()
 
     @override_settings(
@@ -924,6 +1006,45 @@ class InvestorPanelTests(TestCase):
             sum(document['category'] == 'Additional Document' for document in organisation_bids.data[0]['documents']),
             2,
         )
+
+    @patch(
+        'investor.views.upload_supabase_private_file',
+        side_effect=OSError('Supabase upload failed'),
+    )
+    def test_application_document_storage_error_preserves_existing_draft_document(self, upload_file):
+        self.approve_tender_registration()
+        self.tender.required_documents = ['Company registration']
+        self.tender.save(update_fields=['required_documents'])
+        draft = InvestorApplicationDraft.objects.create(
+            investor=self.investor,
+            tender=self.tender,
+        )
+        existing = InvestorApplicationDraftDocument.objects.create(
+            draft=draft,
+            title='Company registration',
+            category='Company registration',
+            original_filename='existing.pdf',
+            file='investor/1/application-drafts/1/existing.pdf',
+        )
+
+        response = self.client_for(self.investor).post(
+            f'/api/investor/tenders/{self.tender.pk}/application-draft/documents/',
+            {
+                'category': 'Company registration',
+                'file': SimpleUploadedFile(
+                    'replacement.pdf',
+                    b'%PDF-1.7 replacement',
+                    content_type='application/pdf',
+                ),
+            },
+            format='multipart',
+        )
+
+        self.assertEqual(response.status_code, 502)
+        existing.refresh_from_db()
+        self.assertEqual(existing.file.name, 'investor/1/application-drafts/1/existing.pdf')
+        self.assertEqual(InvestorApplicationDraftDocument.objects.filter(draft=draft).count(), 1)
+        upload_file.assert_called_once()
 
     def test_final_application_saves_declarations_and_keeps_financial_bid_sealed(self):
         self.create_verified_company_profile(self.investor)

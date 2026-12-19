@@ -1,5 +1,5 @@
 import axios from 'axios';
-import { env } from '../../config/env';
+import { apiFileUrl, env } from '../../config/env';
 
 const api = axios.create({
   baseURL: env.apiBaseUrl,
@@ -54,7 +54,7 @@ export function normalizeTender(tender) {
     lastDate: formatTenderDate(tender.bid_submission_deadline),
     tenderNo: tender.tender_reference,
     value: formatEstimatedValue(tender.estimated_value),
-    image: tender.organisation_logo_url || '',
+    image: apiFileUrl(tender.organisation_logo_url || ''),
   };
 }
 

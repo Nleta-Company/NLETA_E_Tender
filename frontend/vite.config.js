@@ -8,7 +8,7 @@ export default defineConfig(({ command, mode }) => {
   const modeEnv = loadEnv(mode, envDir, 'VITE_');
   const apiBaseUrl = process.env.VITE_API_BASE_URL || modeEnv.VITE_API_BASE_URL;
   if (command === 'build' && !apiBaseUrl) {
-    throw new Error('Set VITE_API_BASE_URL before creating a production build.');
+    throw new Error('Set VITE_API_BASE_URL to the frontend origin before creating a production build.');
   }
   if (command === 'build') {
     let apiUrl;
@@ -21,10 +21,22 @@ export default defineConfig(({ command, mode }) => {
       throw new Error('VITE_API_BASE_URL must use HTTP or HTTPS.');
     }
     if (apiUrl.search || apiUrl.hash || !['', '/', '/api', '/api/'].includes(apiUrl.pathname)) {
-      throw new Error('VITE_API_BASE_URL must be a backend origin, optionally ending in /api.');
+      throw new Error('VITE_API_BASE_URL must be a frontend origin, optionally ending in /api.');
     }
     if (['localhost', '127.0.0.1', '::1'].includes(apiUrl.hostname)) {
-      throw new Error('Production builds cannot target localhost; set VITE_API_BASE_URL to the Render backend.');
+      throw new Error('Production builds cannot target localhost; use the frontend origin and Vercel API proxy.');
+    }
+    const frontendUrl = process.env.VITE_FRONTEND_URL || modeEnv.VITE_FRONTEND_URL;
+    if (frontendUrl) {
+      let frontendOrigin;
+      try {
+        frontendOrigin = new URL(frontendUrl).origin;
+      } catch {
+        throw new Error('VITE_FRONTEND_URL must be an absolute HTTP(S) URL.');
+      }
+      if (apiUrl.origin !== frontendOrigin) {
+        throw new Error('VITE_API_BASE_URL must match VITE_FRONTEND_URL to use the same-origin API proxy.');
+      }
     }
   }
 

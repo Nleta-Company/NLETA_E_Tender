@@ -127,8 +127,18 @@ if database_url:
     if parsed_database['ENGINE'] != 'django.db.backends.postgresql':
         raise ImproperlyConfigured('DATABASE_URL must use PostgreSQL; SQLite persistence is disabled.')
     DATABASES = {'default': parsed_database}
+    database_options = DATABASES['default'].setdefault('OPTIONS', {})
+    database_host = parsed_database.get('HOST', '').lower()
+    is_supabase_database = (
+        database_host.endswith('.supabase.co')
+        or database_host.endswith('.pooler.supabase.com')
+    )
+    if is_supabase_database:
+        if database_options.get('sslmode') in (None, '', 'prefer', 'allow', 'disable'):
+            database_options['sslmode'] = 'require'
+        database_options.setdefault('connect_timeout', 10)
     if not DEBUG:
-        DATABASES['default'].setdefault('OPTIONS', {})['sslmode'] = 'require'
+        database_options['sslmode'] = 'require'
 else:
     raise ImproperlyConfigured(
         'Set DATABASE_URL to the Supabase PostgreSQL connection URI; SQLite persistence is disabled.'
