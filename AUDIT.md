@@ -3,8 +3,15 @@
 This is the project-wide engineering change log. Backend authentication and database work is documented in detail below; append an entry here for every future code, configuration, migration, or dependency change, including small fixes.
 
 **Timezone:** Asia/Kolkata (IST, UTC+05:30).  
-**Last updated:** 2026-12-18.  
+**Last updated:** 2026-12-19.
 **Security:** Never add passwords, OTP values, SMTP credentials, database URLs, secret keys, or personal account data to this log.
+
+### 2026-12-19 — Make production Vercel CORS origin explicit
+
+- Added `https://nleta-e-tender.vercel.app` to the Django CORS and CSRF trusted-origin lists independently of environment-variable parsing; configured additional origins remain supported as comma-separated values.
+- Kept credentialed CORS enabled, retained the existing `CorsMiddleware` placement before `CommonMiddleware`, and preserved secure cookie, SameSite, CSRF, and authentication settings. `django-cors-headers` was already installed in `backend/requirements.txt`; the Render Blueprint already declares both production origin variables.
+- Added focused tests for the production allowlist, middleware ordering, rejection of an untrusted origin, and credentialed OPTIONS preflight headers.
+- Validation: `python backend\manage.py check` passed; `python backend\manage.py test accounts.test_cors --verbosity 2` passed all four tests. Live, unauthenticated probes of Render's OPTIONS tender-list and GET session endpoints returned no `Access-Control-Allow-Origin` header before this change. The deployed service must receive this code and be redeployed before the production fix can be verified.
 
 ### 2026-12-18 — Fix Render static collection configuration
 

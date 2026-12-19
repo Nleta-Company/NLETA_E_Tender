@@ -43,7 +43,7 @@ To create the initial Admin, temporarily set `BOOTSTRAP_ADMIN_EMAIL` and `BOOTST
 
 The `VITE_*` variables are embedded in the public frontend build; never put credentials or private keys in them. The frontend uses one centralized API base URL for all API clients and adds `/api` once, whether the configured origin is entered with or without that suffix. The Render origin must be configured for each Vercel environment that will be built.
 
-The Render Blueprint already sets `FRONTEND_ORIGINS` and `CSRF_TRUSTED_ORIGINS` to `https://nleta-e-tender.vercel.app`, and configures secure cookies with `SameSite=None` for the split Vercel/Render origins. Add `DATABASE_URL`, SMTP credentials, and Supabase storage settings in Render's Environment page; never put those secrets in Vercel.
+The Render Blueprint sets `FRONTEND_ORIGINS` and `CSRF_TRUSTED_ORIGINS` to `https://nleta-e-tender.vercel.app`, and configures secure cookies with `SameSite=None` for the split Vercel/Render origins. Verify those exact values in the live Render service's Environment page as well: existing services may not reflect later Blueprint changes. The Django settings explicitly allow this production frontend origin, while these variables remain the deployment configuration for the CORS and CSRF allowlists. Add `DATABASE_URL`, SMTP credentials, and Supabase storage settings in Render's Environment page; never put those secrets in Vercel.
 
 ## Before launch
 
