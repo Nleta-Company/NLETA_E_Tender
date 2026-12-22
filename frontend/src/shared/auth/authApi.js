@@ -3,7 +3,7 @@ import { env } from '../../config/env';
 
 const authApi = axios.create({
   baseURL: env.apiBaseUrl,
-  timeout: 10000,
+  timeout: 15000,
   withCredentials: true,
   headers: { 'Content-Type': 'application/json' },
 });

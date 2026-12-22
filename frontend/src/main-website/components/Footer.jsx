@@ -13,6 +13,10 @@ const imageCredits = [
   { name: 'Chrysler Building elevator lobby', artist: 'Axel Tschentscher', license: 'CC BY-SA 4.0', href: 'https://commons.wikimedia.org/wiki/File:Chrysler_Central_Elevator_2019-10-03_20-18.jpg' },
   { name: 'Bata elevator control panel', artist: 'Mark Ahsmann', license: 'CC BY-SA 3.0', href: 'https://commons.wikimedia.org/wiki/File:Control_panel_Bata_elevator_office_nr_21_Zl%C3%ADn.JPG' },
   { name: 'Lower Manhattan skyline', artist: 'King of Hearts', license: 'CC BY-SA 3.0', href: 'https://commons.wikimedia.org/wiki/File:Lower_Manhattan_from_Jersey_City_November_2014_panorama_3.jpg' },
+  { name: 'Stacked parking in New York', artist: 'Jérôme', license: 'CC BY-SA 3.0 (cropped for card)', href: 'https://commons.wikimedia.org/wiki/File:Stacked_parking_New_York_2010.jpg' },
+  { name: 'Scissor lift platform', artist: 'ParadoxxX8', license: 'CC BY-SA 4.0 (cropped for card)', href: 'https://commons.wikimedia.org/wiki/File:Scherenarbeitsb%C3%BChne.jpg' },
+  { name: 'Sportivnaya travelator tunnel', artist: "Alex 'Florstein' Fedorov", license: 'CC BY-SA 4.0 (cropped for card)', href: 'https://commons.wikimedia.org/wiki/File:Metro_SPB_Line5_Sportivnaya_Travelator_Tunnel.jpg' },
+  { name: 'CNIM travolator at Bank Underground station', artist: 'LadyJetA1', license: 'CC BY-SA 4.0 (cropped for card)', href: 'https://commons.wikimedia.org/wiki/File:CNIM_Travolator_of_the_Bank_Underground_station,_Waterloo_and_City_Line.jpg' },
 ];
 
 export default function Footer() {

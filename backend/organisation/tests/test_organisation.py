@@ -75,6 +75,25 @@ class TenderPaymentScheduleValidationTests(SimpleTestCase):
                 self.assertTrue(serializer.is_valid(), serializer.errors)
 
 
+class TenderOptionalLegacyFieldTests(SimpleTestCase):
+    def test_legacy_fields_are_not_required_by_tender_serializer(self):
+        serializer = TenderSerializer(data={
+            'tender_title': 'Lift Modernisation',
+            'work_category': 'Lift Modernisation',
+            'tender_type': 'Open Tender',
+        })
+
+        self.assertTrue(serializer.is_valid(), serializer.errors)
+        for field in (
+            'technical_specifications',
+            'other_eligibility',
+            'general_terms',
+            'required_documents',
+        ):
+            with self.subTest(field=field):
+                self.assertFalse(serializer.fields[field].required)
+
+
 class OrganisationBackendTests(TestCase):
     def setUp(self):
         self.document_version_patcher = patch('admin_panel.views.create_tender_document_version')
@@ -932,7 +951,13 @@ class OrganisationBackendTests(TestCase):
         self.assertEqual(submitted.status_code, 400)
         self.assertIn('contact_email', submitted.data['missing'])
         self.assertIn('estimated_value', submitted.data['missing'])
-        self.assertIn('required_documents', submitted.data['missing'])
+        for field in (
+            'technical_specifications',
+            'other_eligibility',
+            'general_terms',
+            'required_documents',
+        ):
+            self.assertNotIn(field, submitted.data['missing'])
 
         self.assertIn('terms_confirmed', submitted.data['missing'])
         tender.tender_title = 'Valid Tender'
@@ -946,17 +971,17 @@ class OrganisationBackendTests(TestCase):
         tender.contact_email = 'tender-contact@example.test'
         tender.contact_number = '9876543210'
         tender.detailed_work_description = 'Provide scheduled lift maintenance.'
-        tender.technical_specifications = 'Meet applicable lift safety standards.'
-        tender.other_eligibility = 'Qualified service provider.'
         tender.estimated_value = Decimal('500000.00')
-        tender.general_terms = 'Standard tender terms apply.'
-        tender.required_documents = ['PAN']
         tender.terms_confirmed = True
         tender.save()
         submitted = owner_client.post(f'/api/organisation/tenders/{tender.pk}/submit/', {}, format='json')
         self.assertEqual(submitted.status_code, 200)
         tender.refresh_from_db()
         self.assertEqual(tender.status, Tender.Status.AWAITING_PAYMENT)
+        self.assertEqual(tender.technical_specifications, '')
+        self.assertEqual(tender.other_eligibility, '')
+        self.assertEqual(tender.general_terms, '')
+        self.assertEqual(tender.required_documents, [])
         payment = TenderPayment.objects.get(tender=tender)
         self.assertEqual(payment.organisation, self.profile)
         self.assertEqual(payment.charge_amount, Decimal('0.00'))
@@ -975,6 +1000,31 @@ class OrganisationBackendTests(TestCase):
         payment_details = owner_client.get(f'/api/organisation/tenders/{tender.pk}/payment/')
         self.assertTrue(payment_details.data['fee_assigned'])
         self.assertEqual(payment_details.data['charge_amount'], '1450.00')
+
+    def test_existing_tender_legacy_fields_remain_available_and_unchanged(self):
+        tender = self.create_tender()
+        legacy_values = {
+            'technical_specifications': 'Legacy technical details',
+            'other_eligibility': 'Legacy eligibility details',
+            'general_terms': 'Legacy general terms',
+            'required_documents': ['PAN'],
+        }
+        for field, value in legacy_values.items():
+            setattr(tender, field, value)
+        tender.save()
+
+        response = self.client_for(self.owner).patch(
+            f'/api/organisation/tenders/{tender.pk}/',
+            {'tender_title': 'Updated legacy tender'},
+            format='json',
+        )
+
+        self.assertEqual(response.status_code, 200, response.data)
+        tender.refresh_from_db()
+        for field, value in legacy_values.items():
+            with self.subTest(field=field):
+                self.assertEqual(getattr(tender, field), value)
+                self.assertEqual(response.data[field], value)
 
     def test_organisation_cannot_submit_payment_before_admin_assigns_fee(self):
         self.add_required_documents()

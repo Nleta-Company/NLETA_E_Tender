@@ -1,88 +1,67 @@
 import json
 import re
-import smtplib
 from datetime import timedelta
 from io import StringIO
-from unittest.mock import patch
+from unittest.mock import MagicMock, patch
+from urllib.error import HTTPError
+from urllib.parse import urlparse
 
-from django.core import mail
 from django.core.management import call_command
 from django.test import SimpleTestCase, TestCase, override_settings
 from django.utils import timezone
 
-from nleta_backend.settings import _normalize_smtp_password
-
 from .models import PendingRegistration, User
-from .services import EmailDeliveryError, _build_otp_email, _email_delivery_error
+from .services import (
+    EmailConfigurationError,
+    EmailDeliveryError,
+    _build_otp_email,
+    _email_delivery_error,
+    issue_email_otp,
+)
 from .views import _issue_otp_response
 
 
-class SmtpPasswordNormalizationTests(SimpleTestCase):
-    def test_gmail_app_password_grouping_whitespace_is_removed(self):
-        password = ' abcd efgh ijkl mnop \r\n'
-
-        self.assertEqual(
-            _normalize_smtp_password('smtp.gmail.com', password),
-            'abcdefghijklmnop',
-        )
-
-    def test_non_gmail_password_is_preserved(self):
-        password = 'pass word'
-
-        self.assertEqual(
-            _normalize_smtp_password('smtp.example.test', password),
-            password,
-        )
-
-
-class SmtpDeliveryErrorTests(SimpleTestCase):
-    @override_settings(EMAIL_HOST='smtp.gmail.com')
-    def test_gmail_authentication_failure_is_explained_without_server_details(self):
+class ResendDeliveryErrorTests(SimpleTestCase):
+    def test_resend_http_failure_is_provider_neutral(self):
         delivery_error = _email_delivery_error(
-            smtplib.SMTPAuthenticationError(535, b'authentication rejected'),
+            HTTPError(
+                'https://api.resend.com/emails',
+                401,
+                'Unauthorized',
+                {},
+                None,
+            ),
         )
         with patch('accounts.views.issue_email_otp', side_effect=delivery_error):
             response = _issue_otp_response(object(), 'user@example.test', 'Example User')
 
         message = json.loads(response.content)['detail']
         self.assertEqual(response.status_code, 503)
-        self.assertIn('Gmail rejected SMTP authentication', message)
-        self.assertIn('Google App Password', message)
-        self.assertNotIn('535', message)
-
-    @override_settings(EMAIL_HOST='smtp.example.test')
-    def test_other_smtp_authentication_failure_has_provider_neutral_hint(self):
-        delivery_error = _email_delivery_error(
-            smtplib.SMTPAuthenticationError(535, b'authentication rejected'),
+        self.assertEqual(
+            message,
+            'The verification email could not be sent. Please try again later.',
         )
-
-        self.assertIn('SMTP server rejected authentication', str(delivery_error))
-        self.assertNotIn('Google App Password', str(delivery_error))
+        self.assertNotIn('Bearer', message)
+        self.assertNotIn('401', message)
 
 
 @override_settings(
-    EMAIL_BACKEND='django.core.mail.backends.locmem.EmailBackend',
-    DEFAULT_FROM_EMAIL='nleta@example.test',
+    DEFAULT_FROM_EMAIL='info@nleta.org.in',
 )
 class OtpEmailFormattingTests(SimpleTestCase):
     def test_email_has_copyable_code_in_text_and_html_and_escapes_name(self):
-        email_message = _build_otp_email(
-            'user@example.test',
-            '<img src=x onerror=alert(1)>',
-            '02854',
-            10,
-        )
-
-        self.assertEqual(email_message.send(), 1)
-        self.assertEqual(len(mail.outbox), 1)
-        sent_message = mail.outbox[0]
-        self.assertEqual(sent_message.subject, 'Your NLETA e-Tender verification code')
-        self.assertEqual(sent_message.to, ['user@example.test'])
-        self.assertEqual(sent_message.from_email, 'NLETA e-Tender <nleta@example.test>')
-        self.assertIn('02854', sent_message.body)
-        self.assertEqual(len(sent_message.alternatives), 1)
-        html_message, content_type = sent_message.alternatives[0]
-        self.assertEqual(content_type, 'text/html')
+        with patch.dict('os.environ', {'DEFAULT_FROM_EMAIL': 'info@nleta.org.in'}):
+            email_payload = _build_otp_email(
+                'user@example.test',
+                '<img src=x onerror=alert(1)>',
+                '02854',
+                10,
+            )
+        self.assertEqual(email_payload['subject'], 'Your NLETA e-Tender verification code')
+        self.assertEqual(email_payload['to'], ['user@example.test'])
+        self.assertEqual(email_payload['from'], 'NLETA <info@nleta.org.in>')
+        self.assertIn('02854', email_payload['text'])
+        html_message = email_payload['html']
         self.assertIn('02854', html_message)
         self.assertIn('&lt;img src=x onerror=alert(1)&gt;', html_message)
         self.assertNotIn('<img src=x', html_message)
@@ -90,16 +69,52 @@ class OtpEmailFormattingTests(SimpleTestCase):
 
 
 @override_settings(
-    EMAIL_BACKEND='django.core.mail.backends.locmem.EmailBackend',
-    DEFAULT_FROM_EMAIL='nleta@example.test',
+    DEFAULT_FROM_EMAIL='info@nleta.org.in',
+    RESEND_API_KEY='re_test_key',
 )
 class RegistrationFlowTests(TestCase):
+    def setUp(self):
+        self.sender_environment = patch.dict(
+            'os.environ',
+            {'DEFAULT_FROM_EMAIL': 'info@nleta.org.in'},
+        )
+        self.sender_environment.start()
+        self.addCleanup(self.sender_environment.stop)
+
+        self.resend_response = MagicMock()
+        self.resend_response.status = 200
+        self.resend_response.getcode.return_value = 200
+        self.resend_response.__enter__.return_value = self.resend_response
+        self.resend_patcher = patch(
+            'accounts.services.request.urlopen',
+            return_value=self.resend_response,
+        )
+        self.resend_urlopen = self.resend_patcher.start()
+        self.addCleanup(self.resend_patcher.stop)
+
     def post_json(self, path, payload):
         return self.client.post(
             path,
             data=json.dumps(payload),
             content_type='application/json',
         )
+
+    def resend_request(self):
+        self.resend_urlopen.assert_called()
+        http_request = self.resend_urlopen.call_args.args[0]
+        self.assertEqual(urlparse(http_request.full_url).scheme, 'https')
+        self.assertEqual(http_request.full_url, 'https://api.resend.com/emails')
+        self.assertEqual(http_request.method, 'POST')
+        self.assertEqual(
+            http_request.get_header('Authorization'),
+            'Bearer re_test_key',
+        )
+        self.assertEqual(http_request.get_header('Content-type'), 'application/json')
+        self.assertEqual(
+            http_request.get_header('User-agent'),
+            'NLETA-E-Tender/1.0',
+        )
+        return http_request, json.loads(http_request.data.decode('utf-8'))
 
     def create_verified_user(self, email, full_name, role, password):
         user = User(
@@ -124,7 +139,8 @@ class RegistrationFlowTests(TestCase):
         return payload
 
     def sent_code(self):
-        match = re.search(r'\b\d{5}\b', str(mail.outbox[0].body))
+        _, payload = self.resend_request()
+        match = re.search(r'\b\d{5}\b', payload['text'])
         if match is None:
             raise AssertionError('The verification email did not contain a five-digit code.')
         return match.group()
@@ -132,17 +148,16 @@ class RegistrationFlowTests(TestCase):
     def register_and_get_code(self):
         response = self.post_json('/api/auth/register/', self.registration_payload())
         self.assertEqual(response.status_code, 202)
-        self.assertEqual(len(mail.outbox), 1)
+        self.assertEqual(self.resend_urlopen.call_count, 1)
         return self.sent_code()
 
     def test_registration_sends_one_code_and_verification_starts_a_session(self):
         code = self.register_and_get_code()
-        self.assertEqual(mail.outbox[0].to, ['vendor@example.com'])
-        self.assertEqual(mail.outbox[0].from_email, 'NLETA e-Tender <nleta@example.test>')
-        self.assertEqual(len(mail.outbox[0].alternatives), 1)
-        html_message, content_type = mail.outbox[0].alternatives[0]
-        self.assertEqual(content_type, 'text/html')
-        self.assertIn(code, html_message)
+        _, payload = self.resend_request()
+        self.assertEqual(payload['to'], ['vendor@example.com'])
+        self.assertEqual(payload['from'], 'NLETA <info@nleta.org.in>')
+        self.assertIn(code, payload['html'])
+        self.assertIn(code, payload['text'])
         self.assertFalse(User.objects.filter(email='vendor@example.com').exists())
         pending = PendingRegistration.objects.get(email='vendor@example.com')
         self.assertEqual(pending.role, User.Role.ORGANISATION)
@@ -173,7 +188,54 @@ class RegistrationFlowTests(TestCase):
         )
         self.assertEqual(response.status_code, 200)
         self.assertEqual(self.client.session.get('_session_expiry'), 0)
-        self.assertEqual(len(mail.outbox), 1)
+        self.assertEqual(self.resend_urlopen.call_count, 1)
+
+    def test_issue_email_otp_posts_configured_sender_and_gmail_recipient(self):
+        challenge = PendingRegistration.objects.create(
+            email='vendor@gmail.com',
+            full_name='Test Vendor',
+            role=User.Role.ORGANISATION,
+            password_hash='test-hash',
+        )
+
+        with patch.dict('os.environ', {'DEFAULT_FROM_EMAIL': 'info@nleta.org.in'}):
+            with self.assertLogs('accounts.services', level='INFO') as captured_logs:
+                issue_email_otp(challenge, challenge.email, challenge.full_name)
+
+        self.assertEqual(len(captured_logs.output), 1)
+        self.assertIn('from=info@nleta.org.in', captured_logs.output[0])
+        self.assertIn('domain=nleta.org.in', captured_logs.output[0])
+        self.assertNotIn('vendor@gmail.com', captured_logs.output[0])
+
+        http_request = self.resend_urlopen.call_args.args[0]
+        outgoing_payload = json.loads(http_request.data.decode('utf-8'))
+        code_match = re.search(r'\b\d{5}\b', outgoing_payload['text'])
+        self.assertIsNotNone(code_match)
+        self.assertNotIn(code_match.group(), captured_logs.output[0])
+        self.assertEqual(outgoing_payload['from'], 'NLETA <info@nleta.org.in>')
+        self.assertNotIn('gmail.com', outgoing_payload['from'])
+        self.assertEqual(outgoing_payload['to'], ['vendor@gmail.com'])
+
+    def test_issue_email_otp_rejects_gmail_default_from_email_fallback(self):
+        challenge = PendingRegistration.objects.create(
+            email='vendor@gmail.com',
+            full_name='Test Vendor',
+            role=User.Role.ORGANISATION,
+            password_hash='test-hash',
+        )
+
+        with override_settings(
+            DEFAULT_FROM_EMAIL='smtp-user@gmail.com',
+            EMAIL_HOST_USER='smtp-user@gmail.com',
+        ):
+            with patch.dict('os.environ', {'DEFAULT_FROM_EMAIL': ''}):
+                with self.assertRaisesMessage(
+                    EmailConfigurationError,
+                    'Signup email sender is missing or invalid',
+                ):
+                    issue_email_otp(challenge, challenge.email, challenge.full_name)
+
+        self.resend_urlopen.assert_not_called()
 
     def test_admin_role_cannot_be_selected_during_public_registration(self):
         response = self.post_json(
@@ -182,7 +244,7 @@ class RegistrationFlowTests(TestCase):
         )
         self.assertEqual(response.status_code, 400)
         self.assertFalse(User.objects.filter(email='vendor@example.com').exists())
-        self.assertEqual(len(mail.outbox), 0)
+        self.resend_urlopen.assert_not_called()
 
     def test_investor_role_is_saved_only_after_email_verification(self):
         response = self.post_json(
@@ -248,7 +310,7 @@ class RegistrationFlowTests(TestCase):
         self.assertEqual(response.status_code, 409)
         self.assertEqual(User.objects.filter(email='vendor@example.com').count(), 1)
         self.assertFalse(PendingRegistration.objects.filter(email='vendor@example.com').exists())
-        self.assertEqual(len(mail.outbox), 0)
+        self.resend_urlopen.assert_not_called()
 
     def test_resend_cooldown_does_not_send_a_second_email(self):
         self.register_and_get_code()
@@ -257,7 +319,26 @@ class RegistrationFlowTests(TestCase):
             {'email': 'vendor@example.com'},
         )
         self.assertEqual(response.status_code, 429)
-        self.assertEqual(len(mail.outbox), 1)
+        self.assertEqual(self.resend_urlopen.call_count, 1)
+
+    def test_resend_api_failure_does_not_mark_otp_as_sent(self):
+        self.resend_urlopen.side_effect = HTTPError(
+            'https://api.resend.com/emails',
+            403,
+            'Forbidden',
+            {},
+            None,
+        )
+        response = self.post_json(
+            '/api/auth/register/',
+            self.registration_payload(),
+        )
+        self.assertEqual(response.status_code, 503)
+        pending = PendingRegistration.objects.get(email='vendor@example.com')
+        self.assertFalse(pending.code_hash)
+        self.assertIsNone(pending.expires_at)
+        self.assertIsNone(pending.sent_at)
+        self.assertFalse(User.objects.filter(email='vendor@example.com').exists())
 
     def test_duplicate_pending_signup_does_not_replace_original_details_or_password(self):
         self.register_and_get_code()
@@ -278,7 +359,7 @@ class RegistrationFlowTests(TestCase):
         self.assertEqual(registration.full_name, 'Test Vendor')
         self.assertEqual(registration.role, User.Role.ORGANISATION)
         self.assertEqual(registration.password_hash, original_password_hash)
-        self.assertEqual(len(mail.outbox), 1)
+        self.assertEqual(self.resend_urlopen.call_count, 1)
 
     @override_settings(OTP_MAX_ATTEMPTS=2)
     def test_otp_attempt_limit_blocks_further_guesses(self):

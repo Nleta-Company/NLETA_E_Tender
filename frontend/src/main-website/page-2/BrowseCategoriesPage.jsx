@@ -1,13 +1,17 @@
 import { useEffect, useRef, useState } from 'react';
-import { FaBuilding, FaCogs, FaShieldAlt, FaTools, FaSyncAlt, FaUsers } from 'react-icons/fa';
+import { FaBuilding, FaCar, FaCogs, FaShieldAlt, FaTools, FaSyncAlt, FaUsers } from 'react-icons/fa';
 import { Link, useParams, useSearchParams } from 'react-router-dom';
 import pageTwoBanner from '../assets/1_2ndpage.png';
+import carStackerImage from '../assets/categories/car-stacker.jpg';
 import escalatorImage from '../assets/categories/escalator.jpg';
 import liftAmcImage from '../assets/categories/lift-amc.jpg';
 import liftInstallationImage from '../assets/categories/lift-installation.jpg';
+import movingWalkImage from '../assets/categories/moving-walk.jpg';
 import modernizationImage from '../assets/categories/modernization.jpg';
+import scissorLiftImage from '../assets/categories/scissor-lift.jpg';
 import safetyAuditImage from '../assets/categories/safety-audit.jpg';
 import sparePartsImage from '../assets/categories/spare-parts.jpg';
+import travelatorImage from '../assets/categories/travelator.jpg';
 import TenderCard from '../components/TenderCard';
 import { getTenders } from '../../shared/utils/tenderService';
 
@@ -24,8 +28,8 @@ const categories = [
     slug: 'lift-amc',
     title: 'Lift AMC',
     description: 'Annual Maintenance Contracts',
-    image: liftAmcImage,
-    imageAlt: 'Elevator motor and drive equipment',
+    image: sparePartsImage,
+    imageAlt: 'Elevator control panel used for lift maintenance',
     icon: FaTools,
   },
   {
@@ -53,12 +57,45 @@ const categories = [
     icon: FaShieldAlt,
   },
   {
-    slug: 'spare-parts',
-    title: 'Spare Parts',
-    description: 'Genuine parts & components',
-    image: sparePartsImage,
-    imageAlt: 'Elevator control panel and components',
+    slug: 'car-stacker',
+    title: 'Car Stacker',
+    description: 'Automated multi-level vehicle parking',
+    image: carStackerImage,
+    imageAlt: 'Cars arranged in a multi-level stack parking system',
+    icon: FaCar,
+  },
+  {
+    slug: 'scissor-lift',
+    title: 'Scissor Lift',
+    description: 'Scissor platform lift systems',
+    image: scissorLiftImage,
+    imageAlt: 'Raised scissor lift platform',
+    imagePosition: 'center 38%',
+    icon: FaBuilding,
+  },
+  {
+    slug: 'hydraulic-lift',
+    title: 'Hydraulic Lift',
+    description: 'Hydraulic lift installation and maintenance',
+    image: liftAmcImage,
+    imageAlt: 'Elevator motor and drive equipment',
     icon: FaCogs,
+  },
+  {
+    slug: 'moving-walk',
+    title: 'Moving Walk',
+    description: 'Moving walkway installation and maintenance',
+    image: movingWalkImage,
+    imageAlt: 'Moving walkway through a metro station tunnel',
+    icon: FaUsers,
+  },
+  {
+    slug: 'travelator',
+    title: 'Travelator',
+    description: 'Travelator installation and maintenance',
+    image: travelatorImage,
+    imageAlt: 'Travelator at an underground station',
+    icon: FaSyncAlt,
   },
 ];
 
@@ -201,13 +238,13 @@ export default function BrowseCategoriesPage() {
         {!isCategoryPage && (
           <>
             <div className="category-grid" id="browse-categories-grid">
-              {categories.map(({ slug, title, description, image, imageAlt, icon: Icon }) => (
+              {categories.map(({ slug, title, description, image, imageAlt, imagePosition, icon: Icon }) => (
                 <Link
                   className="category-card"
                   to={`/categories/${slug}`}
                   key={title}
                 >
-                  <img src={image} alt={imageAlt} loading="lazy" />
+                  <img src={image} alt={imageAlt} loading="lazy" style={imagePosition ? { objectPosition: imagePosition } : undefined} />
                   <div className="category-card-info">
                     <Icon className="category-icon" aria-hidden="true" />
                     <div className="category-copy">

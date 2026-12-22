@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { FaLink, FaGavel, FaChartLine, FaQuestionCircle, FaUserTie, FaBolt } from 'react-icons/fa';
-import { FiFileText, FiRefreshCw, FiHelpCircle, FiPhone } from 'react-icons/fi';
+import { FiAlertCircle, FiFileText, FiRefreshCw, FiHelpCircle, FiPhone } from 'react-icons/fi';
 import Hero from '../components/Hero';
 import FilterBar from '../components/FilterBar';
 import TenderCard from '../components/TenderCard';
@@ -18,6 +18,7 @@ export default function HomePage() {
   const [loadingMore, setLoadingMore] = useState(false);
   const [refreshError, setRefreshError] = useState('');
   const [filters, setFilters] = useState(EMPTY_FILTERS);
+  const [retryVersion, setRetryVersion] = useState(0);
   const requestId = useRef(0);
 
   useEffect(() => {
@@ -52,7 +53,7 @@ export default function HomePage() {
       active = false;
       window.clearInterval(refreshTimer);
     };
-  }, [filters]);
+  }, [filters, retryVersion]);
 
   async function loadMoreTenders() {
     if (!nextPage || loadingMore) return;
@@ -103,7 +104,9 @@ export default function HomePage() {
               <FaGavel /> Latest Updates
               <Link to="/results#latest-notices">View All <img className="arrow-icon" src="/right-arrow.png" alt="" aria-hidden="true" /></Link>
             </h2>
-            <div className="panel-body update-feed-space" aria-live="polite" />
+            <div className="panel-body update-feed-space" aria-live="polite">
+              <p className="update-feed-empty"><FiFileText aria-hidden="true" /> No notices have been published yet.</p>
+            </div>
           </section>
         </aside>
 
@@ -115,7 +118,21 @@ export default function HomePage() {
           </div>
           {refreshError && loadStatus === 'ready' && <div className="state-box error" role="status">{refreshError}</div>}
           {loadStatus === 'loading' && <div className="state-box">Loading tenders...</div>}
-          {loadStatus === 'error' && <div className="state-box error">Unable to load tenders.</div>}
+          {loadStatus === 'error' && (
+            <div className="tender-load-error" role="status" aria-live="polite">
+              <div className="tender-load-error__illustration" aria-hidden="true">
+                <FiFileText />
+                <FiAlertCircle />
+              </div>
+              <div className="tender-load-error__content">
+                <h3>Oops! We couldn't load tenders.</h3>
+                <p>Please check your connection and try again, or refresh the page.</p>
+                <button type="button" onClick={() => setRetryVersion((version) => version + 1)}>
+                  <FiRefreshCw aria-hidden="true" /> Try again
+                </button>
+              </div>
+            </div>
+          )}
           {loadStatus === 'ready' && !tenders.length && (
             <div className="state-box">
               {hasActiveFilters ? 'No tenders match these filters. Try changing your search.' : 'No active tenders found.'}

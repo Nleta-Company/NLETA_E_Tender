@@ -29,7 +29,7 @@ export default function FilterBar({ filters, onFiltersChange }) {
         <label className="filter-select">
           <select value={filters.tenderType} onChange={(event) => updateFilter('tenderType', event.target.value)} aria-label="Filter by tender type">
             <option value="" disabled>Tender type</option>
-            <option>Open Tender</option><option>Limited Tender</option><option>RWA Tender</option><option>Government Tender</option>
+            <option>Open Tender</option><option>RWA Tender</option><option>Government Tender</option>
           </select>{dropdownArrow}
         </label>
         <label className="filter-select">
@@ -46,7 +46,11 @@ export default function FilterBar({ filters, onFiltersChange }) {
             <option>Escalator</option>
             <option>Modernization</option>
             <option>Safety Audit</option>
-            <option>Spare Parts</option>
+            <option>Car Stacker</option>
+            <option>Scissor Lift</option>
+            <option>Hydraulic Lift</option>
+            <option>Moving Walk</option>
+            <option>Travelator</option>
           </select>{dropdownArrow}
         </label>
         <div className="search-field">

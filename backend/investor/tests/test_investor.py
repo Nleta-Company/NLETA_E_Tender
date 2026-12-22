@@ -1418,6 +1418,38 @@ class InvestorPanelTests(TestCase):
         self.assertEqual(response.data['count'], 1)
         self.assertEqual(response.data['results'][0]['id'], self.tender.pk)
 
+    def test_public_tender_category_filter_includes_new_equipment_categories(self):
+        categories = (
+            ('NLETA/INV/CAR-STACKER', 'Car Stacker'),
+            ('NLETA/INV/SCISSOR-LIFT', 'Scissor Lift'),
+            ('NLETA/INV/HYDRAULIC-LIFT', 'Hydraulic Lift'),
+            ('NLETA/INV/MOVING-WALK', 'Moving Walk'),
+            ('NLETA/INV/TRAVELATOR', 'Travelator'),
+        )
+        for reference, category in categories:
+            Tender.objects.create(
+                organisation=self.profile,
+                created_by=self.organisation_owner,
+                tender_reference=reference,
+                tender_title=category,
+                work_category=category,
+                tender_type='Open Tender',
+                status=Tender.Status.PUBLISHED,
+            )
+
+        for category in ('Car Stacker', 'Scissor Lift', 'Hydraulic Lift'):
+            with self.subTest(category=category):
+                response = APIClient().get('/api/public/tenders/', {'category': category})
+                self.assertEqual(response.status_code, 200)
+                self.assertEqual(response.data['count'], 1)
+                self.assertEqual(response.data['results'][0]['work_category'], category)
+
+        for category in ('Moving Walk', 'Travelator'):
+            with self.subTest(category=category):
+                response = APIClient().get('/api/public/tenders/', {'category': category})
+                self.assertEqual(response.status_code, 200)
+                self.assertEqual(response.data['count'], 2)
+
     def test_public_tender_status_filters_include_undated_open_and_expired_tenders(self):
         expired = Tender.objects.create(
             organisation=self.profile,

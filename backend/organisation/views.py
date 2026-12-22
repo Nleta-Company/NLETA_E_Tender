@@ -1056,12 +1056,9 @@ class TenderSubmitView(APIView):
             'tender_title', 'work_category', 'tender_type', 'description',
             'project_name', 'project_location', 'site_address', 'contact_person',
             'contact_email', 'contact_number', 'detailed_work_description',
-            'technical_specifications', 'other_eligibility', 'general_terms',
             'estimated_value',
         ]
         missing = [field for field in required if not getattr(tender, field, None)]
-        if not tender.required_documents:
-            missing.append('required_documents')
         if not tender.terms_confirmed:
             missing.append('terms_confirmed')
         if missing:

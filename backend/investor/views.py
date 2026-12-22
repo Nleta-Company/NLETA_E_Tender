@@ -192,6 +192,11 @@ PUBLIC_TENDER_CATEGORY_FILTERS = {
     'modernization': Q(work_category__icontains='modern'),
     'safety audit': Q(work_category__icontains='safety') | Q(work_category__icontains='audit'),
     'spare parts': Q(work_category__icontains='spare'),
+    'car stacker': Q(work_category__icontains='car') & Q(work_category__icontains='stacker'),
+    'scissor lift': Q(work_category__icontains='scissor') & Q(work_category__icontains='lift'),
+    'hydraulic lift': Q(work_category__icontains='hydraulic') & Q(work_category__icontains='lift'),
+    'moving walk': Q(work_category__icontains='moving walk') | Q(work_category__icontains='travelator'),
+    'travelator': Q(work_category__icontains='moving walk') | Q(work_category__icontains='travelator'),
 }
 
 

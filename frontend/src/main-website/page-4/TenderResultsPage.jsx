@@ -1,7 +1,17 @@
+import { useEffect } from 'react';
 import { FaBullhorn, FaGavel, FaTrophy } from 'react-icons/fa';
+import { useLocation } from 'react-router-dom';
 import resultsBanner from '../assets/4_result_update.png';
 
 export default function TenderResultsPage() {
+  const { hash } = useLocation();
+
+  useEffect(() => {
+    if (hash === '#latest-notices') {
+      document.getElementById('latest-notices')?.scrollIntoView({ block: 'start' });
+    }
+  }, [hash]);
+
   return (
     <section className="results-notices-section" aria-label="Tender results and latest notices">
       <div className="results-notices-layout">
@@ -40,7 +50,13 @@ export default function TenderResultsPage() {
             <h2 id="latest-notices-title"><FaBullhorn aria-hidden="true" /> Latest Notices</h2>
           </div>
           <ul className="latest-notices-list" id="latest-notices-list">
-            <li className="latest-notice-empty">No notices are currently published.</li>
+            <li className="latest-notice-empty" role="status">
+              <FaBullhorn aria-hidden="true" />
+              <div>
+                <strong>No notices yet</strong>
+                <p>New procurement notices will appear here when published.</p>
+              </div>
+            </li>
           </ul>
         </aside>
       </div>

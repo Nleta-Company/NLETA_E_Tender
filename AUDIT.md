@@ -3,8 +3,125 @@
 This is the project-wide engineering change log. Backend authentication and database work is documented in detail below; append an entry here for every future code, configuration, migration, or dependency change, including small fixes.
 
 **Timezone:** Asia/Kolkata (IST, UTC+05:30).  
-**Last updated:** 2026-12-19.
+**Last updated:** 2026-12-22.
 **Security:** Never add passwords, OTP values, SMTP credentials, database URLs, secret keys, or personal account data to this log.
+
+### 2026-12-22 — Replace repeated category images and clarify notices
+
+- Replaced reused category photos with distinct car-stacker, scissor-lift, moving-walk, and travelator images. Added source, artist, and CC BY-SA credits in the footer's image-attribution list; Lift AMC now uses the existing elevator-control-panel photo, while Hydraulic Lift retains the motor image.
+- Added clear no-notice states to the homepage Latest Updates panel and Results page. The Notices navigation link now scrolls directly to the Latest Notices panel.
+- At tablet/mobile widths, Latest Published Tenders now appears before Quick Links and Latest Updates.
+- Validation: Vite production build passed (existing large-chunk advisory). Browser checks confirmed 10 unique category image URLs with 0 broken images, Notices navigation and empty-state visibility, homepage empty-state visibility, and tender-first order at 1024px and 375px. `git diff --check` passed. The local Django API was unavailable; these changes do not modify API or database behavior.
+
+### 2026-12-22 — Remove auth pop-up and improve tender-load error
+
+- Removed the global floating authentication-session error; login and registration form submission errors remain inline in their forms.
+- Replaced the public homepage's plain tender-load failure text with a responsive illustration, friendly retry guidance, and a working Try again action.
+- Validation: Vite production build and `git diff --check` passed. Browser checks confirmed no auth pop-up on Login or Home, the new error state on tender API failure, and successful recovery after retry. The real local API was unavailable during the final browser check.
+
+### 2026-12-22 — Enable downloads for provided tender templates
+
+- Mapped the NIT, Tender Document / Terms & Conditions, BOQ, Technical Specifications, and Scope of Work rows to the matching files in `frontend/src/documents`. The valid NIT `.docx` is used; the duplicate `.docs` file is not used.
+- Drawings and Other Supporting Documents have no matching template in the folder, so their existing selected-file download behavior remains.
+- Browser DOM verification confirmed five enabled template links with the expected download filenames. Vite build output included all five assets; no upload, submission, backend, or database behavior changed.
+
+### 2026-12-22 — Verify Create Tender field progression and persistence
+
+- A browser walkthrough with mocked Organisation profile and tender endpoints verified required-field blocking, the `UP` to `Uttar Pradesh` label, selected Organisation and tender dropdown values, state-change district clearing, four mandatory PDF upload gating, Review, and value retention when navigating back. The profile PATCH was mocked and tender writes were blocked; no request was sent to the live tender endpoint, and no production database record was created or changed.
+- The NIT source DOCX was missing during the final dev-server check. Restored the exact 103,068-byte asset from the matching built file and confirmed its SHA-256; a browser reload then showed no import overlay.
+- Four focused tests passed against the preserved `test_postgres` database using `--keepdb`: profile create/read/update, profile update retaining omitted fields, tender draft create/update and ownership, and tender reference sequencing. `python manage.py check` and `git diff --check` passed. These tests verified backend persistence in the isolated test database; no schema or migration changes were made.
+- The production Vite build passed with same-origin proxy URL overrides (`VITE_API_BASE_URL` and `VITE_FRONTEND_URL` set to `https://nleta.org.in`). The real browser profile endpoint timed out after mocks were removed, so a live frontend-to-database write remains unverified. The original browser draft was restored.
+
+### 2026-12-22 — Add NIT template download and tender-reference preview
+
+- Connected the NIT row's Download control to the existing `frontend/src/documents/NLETA - Notice Inviting Tender (NIT) Form.docx` file. Other document rows retain their selected-file download behavior.
+- The reference field now shows the organisation's latest tender reference and previews the next number using the existing daily initials/date/sequence format. This is a preview only; the backend continues to assign and confirm the authoritative number when the draft is saved. No reference-generation, backend, or database logic changed.
+- Validation: Vite production build passed (777 modules; existing large-chunk advisory); built output includes the NIT DOCX. Browser fetch returned HTTP 200 and 103,068 bytes for the template, and showed previous reference `SWS1812202602` with expected next reference `SWS2212202601`. `git diff --check` passed.
+
+### 2026-12-22 — Align tender upload and organisation location controls
+
+- Removed Registration Number from the visible Organisation Details form and review card. The existing profile/database value is not deleted or overwritten; no backend or schema change was made.
+- Added a State dropdown with Indian states/UTs. City / District is a dropdown showing the saved district plus an “Other / Enter manually” option so other district names remain supported without a hardcoded incomplete directory.
+- Matched the upload table to the reference columns and layout: Yes/No requirement, Download inline with that badge, file chooser in Upload File, preview/delete controls in Status, and Add More in the last row. Other rows download their selected local file; the NIT row uses the template connected in the entry above.
+- Validation: direct Vite production build passed (776 modules; existing large-chunk advisory); browser DOM check confirmed no Registration Number field, State and City/District selectors, five expected table headers, inline Download, seven file pickers, and Status actions. `git diff --check` passed. `npm run build` exited 1 without diagnostics in this environment; the direct Vite build succeeded.
+
+### 2026-12-22 — Correct Create Tender edit and document controls
+
+- Made the Organisation Details controls editable and save their values through the existing Organisation profile PATCH API when continuing and before submission. No new profile fields or API routes were added.
+- Removed the No Tender Document Fee checkbox; an empty fee now submits as `null`.
+- Added a Download icon/action in the Mandatory column for each document row. At that time, downloads used the selected local file and no blank templates were available; the NIT template download was added in a subsequent update above.
+- Validation: seven focused Organisation tender/profile tests passed; Django system check passed; `makemigrations --check --dry-run` reported no changes; Vite production build passed with the existing large-chunk advisory. Browser DOM verification confirmed editable Organisation inputs, no fee checkbox, and seven Download actions.
+
+### 2026-12-22 — Match Organisation Create Tender to the four reference stages
+
+- Replaced the previous Create Tender UI with the four requested stages, the specified Organisation and Tender fields, the seven required document rows (including BOQ spreadsheet attachments), the review cards/checklist, and the exact declaration text. The form remains responsive and uses the existing profile, tender, attachment, and payment APIs.
+- Removed `technical_specifications`, `other_eligibility`, `general_terms`, and bidder `required_documents` from the new form payload. The submit endpoint no longer requires these values. They remain optional model columns and are still returned for existing tenders; no database schema or migration changed. Serializer checks confirm none of these fields is required.
+- Kept the existing profile-document gate, tender-reference generation, browser-local draft behavior, DRAFT creation, attachment upload, tender submit, Consultancy/Independent choice, and payment navigation. Document files are staged locally and uploaded through the existing attachment API before submit; Save as Draft still does not retain file contents.
+- This entry supersedes the earlier Create Tender note below that excluded BOQ uploads: BOQ is now accepted as a tender attachment (PDF, XLS, or XLSX); the separate TenderBOQ workflow is unchanged.
+- Validation: six focused Organisation tender tests passed, including attachment upload, serializer optionality, submission without the four values, legacy value preservation, and existing schedule validation. `python backend\\manage.py check` passed; `makemigrations --check --dry-run` reported no changes. The Vite production build passed with both API/frontend URLs set to the same non-local origin; the default local URL is correctly rejected for production builds. Existing large-chunk advisory remains.
+
+### 2026-12-22 — Redesign Organisation tender creation form
+
+- Reworked the Organisation create-tender page into the four screenshot stages: Organisation Details, Tender Details, Upload Documents, and Review & Submit. Organisation information is read from the existing profile API; existing tender fields, schedule checks, profile-document gate, reference generation, and Consultancy/Independent submission choices remain in use.
+- Added NLETA lift/elevator work-type and selectable scope options, tender document fee / no-fee handling through the existing `tender_fee` field, an upload table with preview/replace/remove for locally selected files, review summaries, edit links, and a submission checklist.
+- Selected tender documents use the existing private attachment API and are uploaded immediately before the existing tender submit endpoint. They are held only in page memory until Independent submission; browser Save as Draft remains localStorage-based and does not retain file contents. Re-select files after reopening a saved browser draft.
+- BOQ creation and upload remain excluded; the existing Investor BOQ workflow is unchanged. No backend code, database schema, migrations, storage configuration, or post-submission payment/publication behavior was changed.
+- Validation: Vite production build passed (existing large-chunk advisory); `python backend\\manage.py check` passed; `python backend\\manage.py makemigrations --check --dry-run` reported no changes; the existing `test_tender_attachments_include_inline_and_download_urls` test passed. The local browser redirected the unauthenticated page to `/login`, so the full authenticated form and payment flow were not manually exercised. No real file upload, submission, deployment, or payment was performed.
+
+### 2026-12-22 — Add new tender equipment categories
+
+- Removed Spare Parts from the public category cards and homepage work-category filter; added Car Stacker, Scissor Lift, Hydraulic Lift, Moving Walk, and Travelator.
+- Added matching options to Organisation tender creation so tenders can be assigned these categories. Added public tender query filters for each; Moving Walk and Travelator also match each other's synonymous work-category values.
+- No migration or database changes.
+- Validation: the focused public category-filter test passed; `python backend\manage.py check` passed; the Vite production build passed with the existing large-chunk advisory.
+
+### 2026-12-22 — Guard OTP Resend sender against Gmail fallback
+
+- **Runtime trace:** `.env` sets `DEFAULT_FROM_EMAIL=info@nleta.org.in`; a fresh Django settings load resolves `settings.DEFAULT_FROM_EMAIL` to `info@nleta.org.in`. `settings.py` can otherwise resolve an empty `DEFAULT_FROM_EMAIL` to `EMAIL_HOST_USER`. The provider log confirms a Gmail sender was used by the failing process, but does not contain its full prior payload/address. `SERVER_EMAIL` is not configured in the project settings or used by the OTP delivery path.
+- **OTP-only fix:** before building/sending, the OTP path now requires a non-empty raw `DEFAULT_FROM_EMAIL` matching Django's effective setting, validates it as an email, and rejects addresses outside `nleta.org.in`. It never uses the SMTP `EMAIL_HOST_USER` fallback. The serialized Resend JSON body is checked immediately before sending and its `from` must exactly equal `NLETA <{parsed settings.DEFAULT_FROM_EMAIL}>`.
+- **Safe diagnostic:** immediately before `urlopen()`, logs only the sender address and its domain as parsed from the serialized JSON. API key, recipient, OTP, and full payload are not logged. Organisation SMTP notifications and global settings remain unchanged.
+- **Regression coverage:** tests call the complete `issue_email_otp()` flow, inspect the JSON body passed to mocked `urllib.request.urlopen`, confirm `NLETA <info@nleta.org.in>` with a Gmail recipient, assert the safe sender-only diagnostic, and confirm the Gmail fallback is rejected before any HTTP request.
+- **Validation:** `python backend\manage.py test accounts.tests --verbosity 1 --keepdb` passed all 18 account/OTP tests; `python backend\manage.py check` passed with no issues. No deployment or real email request was performed.
+
+### 2026-12-22 — Correct signup OTP Resend sender address
+
+- **Root cause:** Django settings resolve `DEFAULT_FROM_EMAIL` to `EMAIL_HOST_USER` when `DEFAULT_FROM_EMAIL` is empty. The repository `.env` has a Gmail `EMAIL_HOST_USER`, which explains a Gmail sender if the running Django process had an empty/stale/overridden `DEFAULT_FROM_EMAIL`. The current `.env` and a fresh Django settings load resolve the configured sender to `info@nleta.org.in`.
+- **Change:** OTP Resend payload now uses display name `NLETA` and the address parsed from Django `settings.DEFAULT_FROM_EMAIL`; it does not hardcode the sender address. Expected payload value is `NLETA <info@nleta.org.in>`. The recipient field remains the signup email supplied by the user.
+- **Regression test:** captured the actual mocked outgoing Resend JSON for a Gmail recipient and asserted the configured NLETA sender and unchanged Gmail recipient. Existing OTP/register/verify behavior is unchanged.
+- **Previous sender:** legacy Gmail fallback was `NLETA e-Tender <EMAIL_HOST_USER>` (Gmail domain). The Resend log itself only identifies the `gmail.com` domain; the old process's full runtime setting cannot be read back from that log.
+- **Validation:** `python backend\manage.py test accounts.tests --verbosity 1 --keepdb` passed all 17 account/OTP tests; `python backend\manage.py check` passed with no issues. No deployment or real email request was performed.
+
+### 2026-12-22 — Allow auth request to receive Resend timeout response
+
+- **Finding:** the frontend auth Axios timeout and the signup Resend HTTP timeout were both 10 seconds. A slow provider request could make the browser close the connection before Django returns its existing delivery error, consistent with the reported frontend "Cannot reach the authentication service" message and Django `Broken pipe` log.
+- **Change:** increased the shared auth API client timeout to 15 seconds. The Resend request remains capped at 10 seconds; OTP handling and the existing generic delivery error remain unchanged.
+- **Resend rejection remains separate:** HTTP 403 means Resend rejected the request. The app already logs the HTTP status and parsed provider error name/message without secrets; use that line to identify whether the active API key or sender/domain configuration is rejected. No SMTP fallback was added.
+- **Validation:** `node ./node_modules/vite/bin/vite.js build` passed with production-shaped frontend origins (existing large-chunk advisory only); `python backend\manage.py test accounts.tests --verbosity 1 --keepdb` passed all 16 tests; `python backend\manage.py check` passed with no issues. A read-only local `/api/auth/csrf/` request returned 200 and a read-only database `SELECT 1` succeeded. No deployment or real email request was performed.
+
+### 2026-12-22 — Add Resend request User-Agent header
+
+- **Change scope:** the signup OTP Resend HTTPS request now sends `User-Agent: NLETA-E-Tender/1.0` explicitly alongside the existing Bearer authorization and JSON content headers.
+- **Preserved behavior:** the Resend endpoint, 10-second timeout, sender, recipient, existing email payload/template, HTTPError diagnostics, generic frontend 503 response, and OTP workflow remain unchanged.
+- **Test coverage:** the existing account resend-request assertion verifies User-Agent while retaining Authorization, Content-Type, HTTPS endpoint, POST method, sender, recipient, text, and HTML payload checks.
+- **Validation:** `python backend\manage.py test accounts.tests --verbosity 1 --keepdb` passed all 16 account/OTP tests; `python backend\manage.py check` passed with no issues. No deployment or real Resend email was sent.
+
+### 2026-12-22 — Add Resend HTTP rejection diagnostics
+
+- **Change scope:** `_send_resend_email()` now handles `urllib.error.HTTPError` separately and reads a bounded 4 KB provider response body. It extracts string `name` and `message` fields safely when valid JSON is returned.
+- **Logging:** logs only the HTTP status, provider error name, and provider error message through the Django `accounts.services` logger. API keys, recipient emails, OTP/code values, authorization headers, and complete request payloads are not logged. Known sensitive values are redacted if they appear in provider fields.
+- **User response:** the existing generic `EmailDeliveryError` text remains unchanged and is still returned as HTTP 503 by the signup flow.
+- **No behavioral change:** this diagnostic-only update does not alter OTP generation, expiry, attempts, pending registration, verification, database logic, settings, or frontend behavior.
+- **Validation:** `python backend\manage.py test accounts.tests --verbosity 1 --keepdb` passed all 16 existing account/OTP tests; `python backend\manage.py check` passed with no issues. No deployment or real Resend email request was performed.
+
+### 2026-12-22 — Replace signup OTP email delivery with Resend API
+
+- **Change scope:** signup OTP email delivery now sends an HTTPS POST to `https://api.resend.com/emails` using the existing 5-digit OTP template. The Resend API key is read from `RESEND_API_KEY`, the sender is read from `DEFAULT_FROM_EMAIL`, and the recipient remains the existing signup/pending-registration email address. The HTTP timeout is 10 seconds. No OTP, API key, authorization header, or provider response is exposed in API responses or audit logs.
+- **Preserved OTP behavior:** 600-second expiry, 5-digit code generation, resend cooldown and hourly send limit, wrong-attempt limit, pending-registration workflow, verified-email duplicate handling, and user creation only after successful OTP verification remain unchanged.
+- **SMTP dependency finding:** backend-wide search found SMTP/Django mail usage in Organisation notification delivery (`backend/organisation/email_notifications.py`) and its retry command/tests. Therefore the existing SMTP settings and Organisation notification mail code were preserved. No SMTP configuration was removed.
+- **Resend handling:** non-2xx or failed HTTP responses raise the existing `EmailDeliveryError`/`EmailConfigurationError` handling and return the existing 503 signup response shape. Challenge code/hash, expiry, sent timestamp, and send success state are updated only after a successful 2xx Resend response.
+- **Environment variables:** `RESEND_API_KEY` and `DEFAULT_FROM_EMAIL=info@nleta.org.in` are used directly. No `.env` value or secret was changed or recorded in this audit.
+- **Tests:** `python backend\manage.py test accounts.tests --verbosity 1 --keepdb` passed all 16 focused account/OTP tests. Coverage includes mocked Resend success, sender/recipient, Bearer authentication header, HTTPS POST endpoint, provider-neutral Resend failure handling, OTP generation/formatting, 600-second expiry, wrong-attempt limits, resend cooldown, pending registration, and verification. `python backend\manage.py check` passed with no issues.
+- **Manual deployment:** Render must have `RESEND_API_KEY` configured and its sender domain/address must be valid for `DEFAULT_FROM_EMAIL`; no real email was sent during automated tests.
 
 ### 2026-12-19 — Bound local Supabase PostgreSQL connections and recheck storage
 

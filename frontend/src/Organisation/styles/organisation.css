@@ -168,7 +168,176 @@
 .organisation-field textarea { resize: vertical; }
 .organisation-field input:focus, .organisation-field select:focus, .organisation-field textarea:focus { border-color: #4a84b5; box-shadow: 0 0 0 3px rgba(74, 132, 181, .12); }
 .organisation-form-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 12px; }
+.organisation-form-actions > :first-child { margin-right: auto; }
+.organisation-stepper--four { grid-template-columns: minmax(0, 1fr) 24px minmax(0, 1fr) 24px minmax(0, 1fr) 24px minmax(0, 1fr); }
+.organisation-stepper--four button span { width: 28px; height: 28px; color: inherit; font-size: 12px; font-weight: 800; }
+.organisation-stepper--four button:not(.complete) span::before { content: none; }
+.organisation-stepper--four button.active { box-shadow: inset 0 -3px 0 #e4b928; background: #fff8df; color: var(--organisation-navy); }
+.organisation-create-form-view .organisation-form-section { overflow: hidden; border-radius: 8px; }
+.organisation-create-form-view .organisation-form-section-heading { min-height: 70px; padding: 12px 20px; }
+.organisation-create-form-view .organisation-form-section-heading h2 { font-size: 20px; }
+.organisation-form-subsection-heading { padding: 17px 18px 0; }
+.organisation-form-subsection-heading h3, .organisation-profile-summary-intro h3 { margin: 0; color: var(--organisation-navy-dark); font-size: 16px; }
+.organisation-form-subsection-heading p, .organisation-profile-summary-intro p { margin: 5px 0 0; color: #66758a; font-size: 12px; line-height: 1.5; }
+.organisation-profile-summary-step { padding: 18px; }
+.organisation-profile-summary-intro { display: flex; align-items: flex-start; justify-content: space-between; gap: 16px; margin-bottom: 16px; }
+.organisation-profile-summary-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+.organisation-profile-summary-item { min-width: 0; display: grid; gap: 5px; padding: 12px; border: 1px solid #dfe7ef; border-radius: 6px; background: #f8fafc; }
+.organisation-profile-summary-item span { color: #66758a; font-size: 11px; font-weight: 700; text-transform: uppercase; }
+.organisation-profile-summary-item strong { color: #243953; font-size: 13px; overflow-wrap: anywhere; }
+.organisation-profile-summary-warning { margin-top: 14px; padding: 11px 13px; border: 1px solid #f0d47a; border-radius: 6px; background: #fff8df; color: #735a13; font-size: 12px; }
+.organisation-work-type-list { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.organisation-tender-fee-field { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: end; gap: 10px 18px; padding: 14px; border: 1px solid #dfe7ef; border-radius: 6px; background: #f8fafc; }
+.organisation-tender-fee-field > small { grid-column: 1 / -1; color: #66758a; font-size: 12px; }
+.organisation-tender-fee-field .organisation-check-confirm { padding: 0 0 10px; }
+.organisation-upload-step { padding: 16px; }
+.organisation-upload-layout { display: grid; grid-template-columns: minmax(0, 1fr) minmax(210px, .34fr); gap: 14px; align-items: start; }
+.organisation-upload-table-wrap { min-width: 0; overflow-x: auto; border: 1px solid #d9e3ed; border-radius: 7px; }
+.organisation-upload-table { width: 100%; border-collapse: collapse; font-size: 12px; }
+.organisation-upload-table th { background: #eaf2fb; color: #233b5b; font-size: 11px; text-align: left; white-space: nowrap; }
+.organisation-upload-table th, .organisation-upload-table td { padding: 10px 9px; border-bottom: 1px solid #e4eaf1; vertical-align: middle; }
+.organisation-upload-table tbody tr:last-child td { border-bottom: 0; }
+.organisation-upload-table tbody tr:hover { background: #fbfdff; }
+.organisation-upload-table td:nth-child(1) { color: #64758a; text-align: center; }
+.organisation-upload-table td:nth-child(2) { min-width: 145px; color: #273a52; }
+.organisation-upload-table td:nth-child(4) { min-width: 190px; }
+.organisation-document-file-picker { display: inline-flex; max-width: 100%; cursor: pointer; }
+.organisation-document-file-picker input { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0, 0, 0, 0); }
+.organisation-document-file-picker span { min-height: 35px; display: inline-flex; align-items: center; gap: 6px; padding: 7px 9px; border: 1px dashed #9fb3ca; border-radius: 5px; background: #f8fbff; color: var(--organisation-navy); font-size: 11px; font-weight: 700; }
+.organisation-document-file-picker:focus-within span { outline: 3px solid rgba(40, 116, 169, .28); }
+.organisation-document-file-picker input:disabled + span { cursor: not-allowed; opacity: .6; }
+.organisation-selected-document { display: grid; max-width: 230px; gap: 2px; margin-top: 6px; }
+.organisation-selected-document strong { overflow: hidden; color: #354a63; font-size: 11px; text-overflow: ellipsis; white-space: nowrap; }
+.organisation-selected-document small { color: #75849a; font-size: 10px; }
+.organisation-upload-requirement { display: inline-block; padding: 4px 8px; border-radius: 20px; background: #edf1f5; color: #5a6877; font-size: 10px; font-weight: 800; white-space: nowrap; }
+.organisation-upload-requirement.is-required { background: #fde7e5; color: #a52c28; }
+.organisation-upload-status { color: #75849a; font-size: 10px; font-weight: 700; white-space: nowrap; }
+.organisation-upload-status.is-ready { color: #8a6413; }
+.organisation-upload-status.is-uploaded { color: #267345; }
+.organisation-upload-actions { display: flex; gap: 6px; }
+.organisation-document-action { display: inline-flex; align-items: center; gap: 4px; padding: 5px 6px; border: 0; border-radius: 4px; background: transparent; color: var(--organisation-navy); font-size: 10px; font-weight: 700; white-space: nowrap; }
+.organisation-document-action:hover:not(:disabled) { background: #edf4fb; }
+.organisation-document-action.is-remove { color: #a7332c; }
+.organisation-document-action:disabled { cursor: not-allowed; opacity: .42; }
+.organisation-upload-guidelines { padding: 15px; border: 1px solid #dce5ef; border-radius: 7px; background: #f8fafc; }
+.organisation-upload-guidelines h3 { margin: 0 0 9px; color: var(--organisation-navy-dark); font-size: 13px; }
+.organisation-upload-guidelines h3:not(:first-child) { margin-top: 18px; }
+.organisation-upload-guidelines ul { display: grid; gap: 9px; margin: 0; padding-left: 18px; color: #53647a; font-size: 11px; line-height: 1.5; }
+.organisation-upload-guidelines p { margin: 0; color: #53647a; font-size: 11px; line-height: 1.5; }
+.organisation-upload-validation { margin: 12px 0 0; color: #a7332c; font-size: 12px; font-weight: 700; }
+.organisation-review-step { padding: 16px; }
+.organisation-review-columns { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+.organisation-review-card, .organisation-review-checklist { min-width: 0; padding: 14px; border: 1px solid #dce5ef; border-radius: 7px; background: #fff; }
+.organisation-review-card--wide { grid-column: 1 / -1; }
+.organisation-review-card > header { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 10px; padding-bottom: 9px; border-bottom: 1px solid #e8edf3; }
+.organisation-review-card > header h3, .organisation-review-checklist h3 { margin: 0; color: var(--organisation-navy-dark); font-size: 14px; }
+.organisation-review-card > header .organisation-secondary-action { min-height: 30px; padding: 4px 9px; font-size: 11px; }
+.organisation-review-card dl { display: grid; gap: 0; margin: 0; }
+.organisation-review-card dl > div { display: grid; grid-template-columns: minmax(115px, .7fr) minmax(0, 1.3fr); gap: 10px; padding: 7px 0; border-bottom: 1px solid #eef2f6; }
+.organisation-review-card dl > div:last-child { border-bottom: 0; }
+.organisation-review-card dt { color: #64758a; font-size: 11px; font-weight: 700; }
+.organisation-review-card dd { min-width: 0; margin: 0; color: #293d57; font-size: 11px; font-weight: 700; overflow-wrap: anywhere; }
+.organisation-review-document-list { display: grid; gap: 7px; margin: 0; padding: 0; list-style: none; }
+.organisation-review-document-list li { display: grid; grid-template-columns: minmax(150px, .7fr) minmax(0, 1fr) auto; align-items: center; gap: 10px; padding: 8px; border-radius: 5px; background: #f7f9fc; font-size: 11px; }
+.organisation-review-document-list li span { color: #53647a; font-weight: 700; }
+.organisation-review-document-list li strong { overflow: hidden; color: #293d57; text-overflow: ellipsis; white-space: nowrap; }
+.organisation-review-document-list li small { color: #75849a; white-space: nowrap; }
+.organisation-review-checklist { background: #f8fbf8; }
+.organisation-review-checklist ul { display: grid; gap: 8px; margin: 12px 0 15px; padding: 0; list-style: none; }
+.organisation-review-checklist li { display: flex; align-items: center; gap: 8px; color: #7a5a16; font-size: 11px; font-weight: 700; }
+.organisation-review-checklist li > span { width: 18px; height: 18px; display: grid; flex: 0 0 18px; place-items: center; border-radius: 50%; background: #fff0c7; color: #8a6413; }
+.organisation-review-checklist li.is-complete { color: #345b43; }
+.organisation-review-checklist li.is-complete > span { background: #348052; color: #fff; }
+.organisation-review-declaration { align-items: flex-start; padding: 11px; border: 1px solid #d8e6d9; border-radius: 6px; background: #edf8ef; }
+.organisation-review-declaration input { flex: 0 0 auto; margin-top: 2px; }
+.organisation-review-declaration span { color: #355342; font-size: 11px; line-height: 1.5; }
 .organisation-create-form-view[hidden] { display: none; }
+.organisation-tender-create .organisation-stepper { border-color: #d7e0eb; border-radius: 7px; }
+.organisation-tender-create .organisation-stepper button { min-height: 76px; color: #78879a; }
+.organisation-tender-create .organisation-stepper button.active { box-shadow: inset 0 -4px 0 #e4b928; background: #fff8df; color: #163663; }
+.organisation-tender-create .organisation-stepper button.complete { color: #173c70; }
+.organisation-tender-create .organisation-stepper button.complete span { border-color: #1c467b; background: #1c467b; }
+.organisation-tender-create .organisation-form-section { border-color: #d6e0ec; border-radius: 8px; box-shadow: 0 3px 12px rgba(20, 48, 82, .06); }
+.organisation-tender-create .organisation-form-section-heading { min-height: 68px; padding: 12px 20px; background: #f7f9fc; }
+.organisation-tender-create .organisation-form-section-heading--upload { min-height: 40px; padding: 7px 14px; gap: 7px; background: #123766; }
+.organisation-tender-create .organisation-form-section-heading span { color: #6f7f92; font-size: 11px; }
+.organisation-tender-create .organisation-form-section-heading h2 { color: #173663; font-size: 19px; }
+.organisation-tender-create .organisation-form-section-heading--upload span,
+.organisation-tender-create .organisation-form-section-heading--upload h2 { color: #fff; font-size: 15px; font-weight: 800; }
+.organisation-tender-create .organisation-form-section-heading--upload h2 { margin: 0; }
+.organisation-tender-create-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px 20px; padding: 22px; }
+.organisation-tender-create-grid .organisation-field > span { color: #354a63; font-size: 13px; font-weight: 700; }
+.organisation-tender-create-grid .organisation-field input,
+.organisation-tender-create-grid .organisation-field select,
+.organisation-tender-create-grid .organisation-field textarea { min-height: 43px; border-color: #cbd6e3; border-radius: 5px; background: #fff; color: #26364c; }
+.organisation-tender-create-grid .organisation-field textarea { min-height: 94px; }
+.organisation-tender-create .organisation-tender-reference-preview { color: #66778d; font-size: 11px; line-height: 1.45; }
+.organisation-tender-create .organisation-tender-reference-preview.is-error { color: #a52c28; }
+.organisation-tender-create-work-types { grid-column: 1 / -1; min-width: 0; margin: 0; padding: 13px 15px 15px; border: 1px solid #d5deea; border-radius: 5px; }
+.organisation-tender-create-work-types legend { float: none; width: auto; margin: 0; padding: 0 5px; color: #354a63; font-size: 13px; font-weight: 700; }
+.organisation-tender-create-work-types > div { display: flex; flex-wrap: wrap; gap: 12px 22px; }
+.organisation-tender-create-work-types label { display: inline-flex; align-items: center; gap: 7px; color: #344a63; font-size: 13px; }
+.organisation-tender-create-work-types input,
+.organisation-tender-create .organisation-review-declaration input { accent-color: #173f74; }
+.organisation-tender-create .organisation-profile-summary-step { padding: 0; }
+.organisation-tender-create .organisation-profile-summary-warning { margin: 0 22px 18px; }
+.organisation-tender-create .organisation-upload-step,
+.organisation-tender-create .organisation-review-step { padding: 20px; }
+.organisation-tender-create .organisation-upload-layout { grid-template-columns: minmax(0, 1fr) minmax(230px, .34fr); gap: 18px; }
+.organisation-tender-create-upload-table { min-width: 920px; }
+.organisation-tender-create-upload-table th { background: #d7e9f8; color: #173663; font-size: 12px; }
+.organisation-tender-create-upload-table td { color: #40536b; }
+.organisation-tender-create-upload-table td:nth-child(2) { min-width: 225px; }
+.organisation-tender-create-upload-table td:nth-child(3) { min-width: 165px; }
+.organisation-tender-create-upload-table td:nth-child(4) { min-width: 260px; }
+.organisation-tender-create-upload-table td:nth-child(5) { min-width: 90px; }
+.organisation-tender-create-upload-table .organisation-document-requirement { display: flex; align-items: center; gap: 8px; white-space: nowrap; }
+.organisation-tender-create-upload-table .organisation-document-download { display: inline-flex; align-items: center; gap: 5px; margin: 0; padding: 2px 0; border: 0; background: transparent; color: #173f74; font-size: 11px; font-weight: 700; text-decoration: none; }
+.organisation-tender-create-upload-table .organisation-document-download svg { width: 14px; height: 14px; }
+.organisation-tender-create-upload-table .organisation-document-download:disabled { cursor: not-allowed; opacity: .45; }
+.organisation-tender-create-upload-table .organisation-document-file-picker span { min-height: 36px; border-color: #b7c8dc; background: #f7f9fc; color: #173663; }
+.organisation-tender-create-upload-table .organisation-upload-actions { flex-wrap: wrap; margin-top: 0; }
+.organisation-tender-create-upload-table .organisation-upload-status-actions { align-items: center; gap: 4px; }
+.organisation-tender-create-upload-table .organisation-document-action { padding: 5px; }
+.organisation-tender-create-upload-table .organisation-tender-create-add-document { display: inline-flex; align-items: center; gap: 4px; margin: 0; padding: 5px 7px; border: 1px solid #c8d3e1; border-radius: 4px; background: #fff; color: #173663; font-size: 10px; font-weight: 700; white-space: nowrap; }
+.organisation-tender-create-upload-panels { display: grid; gap: 14px; }
+.organisation-tender-create-upload-panels .organisation-upload-guidelines { padding: 0 0 12px; overflow: hidden; border-color: #d5dfeb; background: #fff; }
+.organisation-tender-create-upload-panels .organisation-upload-guidelines h3 { margin: 0 0 10px; padding: 9px 12px; background: #123766; color: #fff; font-size: 14px; }
+.organisation-tender-create-upload-panels .organisation-upload-guidelines ul { gap: 10px; margin: 0 12px; font-size: 12px; }
+.organisation-tender-create .organisation-review-columns { gap: 14px; }
+.organisation-tender-create .organisation-review-card,
+.organisation-tender-create .organisation-review-checklist { border-color: #d5dfeb; border-radius: 7px; }
+.organisation-tender-create .organisation-review-card > header h3,
+.organisation-tender-create .organisation-review-checklist h3 { color: #173663; font-size: 15px; }
+.organisation-tender-create .organisation-review-card dt { color: #66778d; font-size: 12px; }
+.organisation-tender-create .organisation-review-card dd { color: #263b56; font-size: 12px; }
+.organisation-tender-create-review-table { min-width: 500px; }
+.organisation-tender-create-review-table th { background: #173663; color: #fff; font-size: 12px; }
+.organisation-tender-create-review-table td { color: #344a63; font-size: 12px; }
+.organisation-tender-create .organisation-review-checklist { background: #f8fafc; }
+.organisation-tender-create .organisation-review-checklist ul { gap: 9px; }
+.organisation-tender-create .organisation-review-checklist li { font-size: 12px; }
+.organisation-tender-create .organisation-review-declaration { border-color: #d3deeb; background: #f6f8fb; }
+.organisation-tender-create .organisation-review-declaration span { color: #334860; font-size: 12px; }
+.organisation-tender-create .organisation-form-actions { gap: 10px; margin-top: 16px; }
+.organisation-tender-create .organisation-form-actions .organisation-primary-action { background: #173f74; }
+.organisation-tender-create .organisation-form-actions .organisation-secondary-action { border-color: #c8d3e1; color: #173663; }
+@media (max-width: 900px) {
+  .organisation-tender-create .organisation-upload-layout { grid-template-columns: 1fr; }
+  .organisation-tender-create-upload-panels { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@media (max-width: 640px) {
+  .organisation-tender-create-grid { grid-template-columns: 1fr; gap: 13px; padding: 16px; }
+  .organisation-tender-create .organisation-field--wide,
+  .organisation-tender-create-work-types { grid-column: auto; }
+  .organisation-tender-create-upload-panels { grid-template-columns: 1fr; }
+  .organisation-tender-create .organisation-upload-step,
+  .organisation-tender-create .organisation-review-step { padding: 12px; }
+  .organisation-tender-create .organisation-profile-summary-warning { margin-inline: 16px; }
+  .organisation-tender-create .organisation-form-actions { flex-wrap: wrap; }
+  .organisation-tender-create .organisation-form-actions > :first-child { margin-right: 0; }
+  .organisation-tender-create .organisation-form-actions button { flex: 1; }
+}
 .organisation-publication-choice { display: grid; gap: 18px; }
 .organisation-publication-choice-heading { display: grid; justify-items: start; gap: 10px; padding: 22px; border: 1px solid var(--organisation-border); border-radius: 8px; background: #fff; }
 .organisation-publication-choice-heading > span, .organisation-publication-choice-kicker { color: #38709b; font-size: 12px; font-weight: 800; letter-spacing: .06em; text-transform: uppercase; }
@@ -449,6 +618,10 @@
   .organisation-profile-layout { grid-template-columns: 1fr; }.organisation-profile-summary { max-width: none; }
   .organisation-status-grid, .organisation-help-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .organisation-stepper { grid-template-columns: 120px 24px 120px 24px 120px 24px 120px 24px 120px; }
+  .organisation-stepper--four { grid-template-columns: 140px 24px 140px 24px 140px 24px 140px; }
+  .organisation-upload-layout { grid-template-columns: 1fr; }
+  .organisation-upload-guidelines { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px 18px; }
+  .organisation-upload-guidelines h3:not(:first-child) { margin-top: 0; }
 }
 
 @media (max-width: 640px) {
@@ -463,11 +636,19 @@
   .organisation-stat-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }.organisation-stat-card { min-height: 82px; }
   .organisation-notices li { grid-template-columns: 1fr; gap: 4px; }.organisation-notices time { text-align: left; }
   .organisation-form-grid, .organisation-checklist, .organisation-preview-grid, .organisation-detail-grid { grid-template-columns: 1fr; }.organisation-field--wide { grid-column: auto; }
+  .organisation-profile-summary-intro { align-items: stretch; flex-direction: column; }
+  .organisation-profile-summary-grid, .organisation-work-type-list, .organisation-review-columns { grid-template-columns: 1fr; }
+  .organisation-review-card--wide { grid-column: auto; }
+  .organisation-upload-guidelines { grid-template-columns: 1fr; }
+  .organisation-upload-table { min-width: 860px; }
+  .organisation-tender-fee-field { grid-template-columns: 1fr; }
+  .organisation-tender-fee-field > small { grid-column: auto; }
+  .organisation-review-document-list li { grid-template-columns: 1fr; gap: 4px; }
   .organisation-requirement-field, .organisation-payment-schedule { grid-column: 1 / -1; padding: 10px; }
   .organisation-checklist--compact, .organisation-certification-list { grid-template-columns: 1fr; }
   .organisation-certification-row, .organisation-payment-stage { grid-template-columns: 1fr; }
   .organisation-manpower-row { grid-template-columns: 1fr; }
-  .organisation-form-actions { flex-wrap: wrap; }.organisation-form-actions button { flex: 1; }
+  .organisation-form-actions { flex-wrap: wrap; }.organisation-form-actions > :first-child { margin-right: 0; }.organisation-form-actions button { flex: 1; }
   .organisation-publication-choice-grid { grid-template-columns: 1fr; }
   .organisation-consultancy-details-grid { grid-template-columns: 1fr; }
   .organisation-publication-choice-heading, .organisation-publication-choice-card { padding: 16px; }
@@ -953,6 +1134,30 @@ html[data-theme="dark"] .organisation-evaluation-confirm-card {
   background-color: #111b2b;
   color: #e6edf7;
 }
+html[data-theme="dark"] .organisation-profile-summary-item,
+html[data-theme="dark"] .organisation-tender-fee-field,
+html[data-theme="dark"] .organisation-upload-guidelines,
+html[data-theme="dark"] .organisation-review-card,
+html[data-theme="dark"] .organisation-review-checklist,
+html[data-theme="dark"] .organisation-selected-document,
+html[data-theme="dark"] .organisation-document-file-picker span {
+  border-color: #2b3a50;
+  background-color: #111b2b;
+  color: #e6edf7;
+}
+html[data-theme="dark"] .organisation-upload-table-wrap { border-color: #2b3a50; }
+html[data-theme="dark"] .organisation-upload-table th { background: #1b2a3e; color: #dce8f7; }
+html[data-theme="dark"] .organisation-upload-table td,
+html[data-theme="dark"] .organisation-review-card dl > div,
+html[data-theme="dark"] .organisation-review-card > header { border-color: #2b3a50; }
+html[data-theme="dark"] .organisation-review-document-list li { background: #172337; }
+html[data-theme="dark"] .organisation-profile-summary-item strong,
+html[data-theme="dark"] .organisation-review-card dd,
+html[data-theme="dark"] .organisation-review-document-list li strong { color: #e6edf7; }
+html[data-theme="dark"] .organisation-profile-summary-item span,
+html[data-theme="dark"] .organisation-review-card dt,
+html[data-theme="dark"] .organisation-review-document-list li span,
+html[data-theme="dark"] .organisation-selected-document small { color: #a9b8cb; }
 html[data-theme="dark"] .organisation-shell :is(
 .organisation-brand strong,
 .organisation-header-context strong,

@@ -1,106 +1,173 @@
 import { Fragment, useCallback, useEffect, useRef, useState } from 'react';
-import { FiCheck, FiChevronDown, FiChevronRight, FiPlus, FiTrash2 } from 'react-icons/fi';
+import { FiCheck, FiChevronRight, FiDownload, FiEye, FiPlus, FiTrash2, FiUploadCloud } from 'react-icons/fi';
 import { useNavigate } from 'react-router-dom';
-import { organisationGet, organisationWrite } from '../../shared/auth/organisationApi';
+import { organisationGet, organisationUpload, organisationWrite } from '../../shared/auth/organisationApi';
 import { useAuth } from '../../shared/auth/AuthContext';
 import { nletaContactDetails } from '../../shared/config/contactDetails';
+import boqTemplateUrl from '../../documents/NLETA_BOQ.xls?url';
+import nitTemplateUrl from '../../documents/NLETA - Notice Inviting Tender (NIT) Form.docx?url';
+import scopeOfWorkTemplateUrl from '../../documents/NLETA_Scope_of_Work.docx?url';
+import technicalSpecificationsTemplateUrl from '../../documents/NLETA_Technical_Specifications.docx?url';
+import tenderTermsTemplateUrl from '../../documents/NLETA_Tender_Terms_and_Conditions.docx?url';
 import MandatoryDocumentsModal from '../components/MandatoryDocumentsModal';
 
 const steps = [
-  'Tender & Organisation',
-  'Equipment & Scope',
-  'Specifications & Eligibility',
-  'Documents & Commercial',
-  'Dates & Terms',
+  'Organisation Details',
+  'Tender Details',
+  'Upload Documents',
+  'Review & Submit',
 ];
 
-const requiredFieldsByStep = [
-  ['tender_title', 'work_category', 'tender_type', 'description', 'project_name', 'project_location', 'site_address', 'contact_person', 'contact_email', 'contact_number'],
-  ['detailed_work_description'],
-  ['technical_specifications', 'other_eligibility'],
-  [],
-  ['estimated_value', 'general_terms', 'terms_confirmation'],
+const tenderCategories = [
+  'Lift Annual Maintenance',
+  'Escalator Maintenance',
+  'Lift Installation',
+  'Lift Modernisation',
+  'Safety Inspection / Audit',
+  'Car Stacker',
+  'Scissor Lift',
+  'Hydraulic Lift',
+  'Moving Walk',
+  'Travelator',
+  'Other',
 ];
 
-const blankEquipment = {
-  type: '',
-  units: 1,
-  make: '',
-  model: '',
-  capacity: '',
-  floors: '',
-  year: '',
-  condition: '',
+const tenderTypes = ['Open Tender', 'RWA Tender', 'Government Tender'];
+const workTypes = ['AMC / CAMC', 'Installation', 'Modernization', 'Supply', 'Other'];
+const NIT_TEMPLATE_FILENAME = 'NLETA - Notice Inviting Tender (NIT) Form.docx';
+const indianStatesAndTerritories = [
+  'Andhra Pradesh',
+  'Arunachal Pradesh',
+  'Assam',
+  'Bihar',
+  'Chhattisgarh',
+  'Goa',
+  'Gujarat',
+  'Haryana',
+  'Himachal Pradesh',
+  'Jharkhand',
+  'Karnataka',
+  'Kerala',
+  'Madhya Pradesh',
+  'Maharashtra',
+  'Manipur',
+  'Meghalaya',
+  'Mizoram',
+  'Nagaland',
+  'Odisha',
+  'Punjab',
+  'Rajasthan',
+  'Sikkim',
+  'Tamil Nadu',
+  'Telangana',
+  'Tripura',
+  'Uttar Pradesh',
+  'Uttarakhand',
+  'West Bengal',
+  'Andaman and Nicobar Islands',
+  'Chandigarh',
+  'Dadra and Nagar Haveli and Daman and Diu',
+  'Delhi',
+  'Jammu and Kashmir',
+  'Ladakh',
+  'Lakshadweep',
+  'Puducherry',
+];
+const indianStateAliases = {
+  AN: 'Andaman and Nicobar Islands',
+  AP: 'Andhra Pradesh',
+  AR: 'Arunachal Pradesh',
+  AS: 'Assam',
+  BR: 'Bihar',
+  CH: 'Chandigarh',
+  CT: 'Chhattisgarh',
+  DD: 'Dadra and Nagar Haveli and Daman and Diu',
+  DL: 'Delhi',
+  GA: 'Goa',
+  GJ: 'Gujarat',
+  HR: 'Haryana',
+  HP: 'Himachal Pradesh',
+  JH: 'Jharkhand',
+  JK: 'Jammu and Kashmir',
+  KA: 'Karnataka',
+  KL: 'Kerala',
+  LD: 'Lakshadweep',
+  MH: 'Maharashtra',
+  ML: 'Meghalaya',
+  MN: 'Manipur',
+  MP: 'Madhya Pradesh',
+  MZ: 'Mizoram',
+  NL: 'Nagaland',
+  OD: 'Odisha',
+  OR: 'Odisha',
+  PB: 'Punjab',
+  PY: 'Puducherry',
+  RJ: 'Rajasthan',
+  SK: 'Sikkim',
+  TG: 'Telangana',
+  TN: 'Tamil Nadu',
+  TS: 'Telangana',
+  TR: 'Tripura',
+  UK: 'Uttarakhand',
+  UP: 'Uttar Pradesh',
+  UT: 'Uttarakhand',
+  WB: 'West Bengal',
 };
+const tenderDocumentRequirements = [
+  { id: 'nit', category: 'NIT', title: 'Notice Inviting Tender (NIT)', required: true, accept: '.pdf,application/pdf', allowExcel: false, templateUrl: nitTemplateUrl, templateFilename: NIT_TEMPLATE_FILENAME },
+  { id: 'tender-document', category: 'Tender Document', title: 'Tender Document / Terms & Conditions', required: true, accept: '.pdf,application/pdf', allowExcel: false, templateUrl: tenderTermsTemplateUrl, templateFilename: 'NLETA_Tender_Terms_and_Conditions.docx' },
+  { id: 'boq', category: 'BOQ', title: 'Bill of Quantities (BOQ) / Price Schedule', required: true, accept: '.pdf,.xls,.xlsx,application/pdf,application/vnd.ms-excel,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', allowExcel: true, templateUrl: boqTemplateUrl, templateFilename: 'NLETA_BOQ.xls' },
+  { id: 'technical-specifications', category: 'Technical Specifications', title: 'Technical Specifications', required: true, accept: '.pdf,application/pdf', allowExcel: false, templateUrl: technicalSpecificationsTemplateUrl, templateFilename: 'NLETA_Technical_Specifications.docx' },
+  { id: 'scope-of-work', category: 'Scope of Work', title: 'Scope of Work', required: false, accept: '.pdf,application/pdf', allowExcel: false, templateUrl: scopeOfWorkTemplateUrl, templateFilename: 'NLETA_Scope_of_Work.docx' },
+  { id: 'drawings', category: 'Drawings', title: 'Drawings / Layout / GAD (if any)', required: false, accept: '.pdf,application/pdf', allowExcel: false },
+  { id: 'supporting-documents', category: 'Supporting Documents', title: 'Other Supporting Documents (Annexure, Formats, etc.)', required: false, accept: '.pdf,application/pdf', allowExcel: false },
+];
+
+const requiredTenderFields = [
+  'tender_title',
+  'work_category',
+  'tender_type',
+  'description',
+  'estimated_value',
+  'emd_amount',
+  'publication_date',
+  'bid_submission_start',
+  'bid_submission_deadline',
+  'technical_bid_opening',
+  'financial_bid_opening',
+  'site_address',
+];
+
+const organisationProfileFields = [
+  'organisation_type',
+  'organisation_name',
+  'authorised_representative',
+  'designation',
+  'state',
+  'district',
+  'registered_address',
+  'mobile_number',
+  'official_email',
+];
 
 const tenderDraftStoragePrefix = 'nleta:organisation:tender-create-draft:v1:';
-const equipmentTypes = ['Passenger Lift', 'Goods Lift', 'Escalator', 'Other'];
-const equipmentConditionOptions = ['Existing', 'Operational', 'Under repair', 'Out of service'];
-const departmentDivisionOptions = [
-  'Maintenance Department',
-  'Lift & Escalator Maintenance',
-  'Projects Division',
-  'Electrical Division',
-  'Engineering Department',
-  'Facility Management Department',
-  'Engineering & Maintenance Division',
-  'Electrical Department',
-  'Operations & Facility Management',
-  'Engineering & Maintenance',
-  'Other',
-];
-const departmentDivisionLabels = {
-  'Maintenance Department': 'RWA / Society — Maintenance Department',
-  'Lift & Escalator Maintenance': 'Apartment Society — Lift & Escalator Maintenance',
-  'Projects Division': 'Builder / Developer — Projects Division',
-  'Electrical Division': 'Government Department — Electrical Division',
-  'Engineering Department': 'Municipal Corporation — Engineering Department',
-  'Facility Management Department': 'Hospital — Facility Management Department',
-  'Engineering & Maintenance Division': 'Airport — Engineering & Maintenance Division',
-  'Electrical Department': 'Railway — Electrical Department',
-  'Operations & Facility Management': 'Mall — Operations & Facility Management',
-  'Engineering & Maintenance': 'Hotel — Engineering & Maintenance',
-};
-const applicableStandardOptions = [
-  'IS 14665 Series',
-  'IS 15785',
-  'National Building Code (NBC)',
-  'Applicable State Lift Rules',
-  'Other Applicable Standards',
-  'Other',
-];
-const certificationOptions = [
-  'ISO 9001',
-  'ISO 14001',
-  'ISO 45001',
-  'Manufacturer Authorisation',
-  'OEM Certification',
-  'Safety Training Certification',
-  'Technical Personnel Certification',
-  'Other',
-];
-const paymentTermOptions = [
-  '100% After Completion',
-  '25% – 25% – 50% (Work Order – Material Delivery – Completion)',
-  '30% – 60% – 10% (Advance – Work Progress – Commissioning)',
-  '20% – 70% – 10% (Advance – Work Progress – Final Handover)',
-  '10% – 40% – 40% – 10% (Advance – Material – Installation – Commissioning)',
-  'Milestone Based',
-  'Monthly Payment',
-  'Quarterly Payment',
-  'Half-Yearly Payment',
-  'Annual Payment',
-  'Custom Payment Terms',
-];
-const blankManpowerRow = { designation: '', qualification: '', experience: '', quantity: '' };
-const blankPaymentStage = { description: '', value: '' };
 
-function getStoredDraftField(fields, name) {
-  const values = fields[name];
-  return Array.isArray(values) ? String(values[0] || '') : '';
+function getOrganisationDetails(profile) {
+  return Object.fromEntries(
+    organisationProfileFields.map((field) => [field, profile?.[field] || '']),
+  );
 }
 
-function collectTenderDraftFields(form) {
+function createTenderDocumentRows() {
+  return tenderDocumentRequirements.map((document) => ({
+    ...document,
+    file: null,
+    uploadedAttachmentId: null,
+    additional: false,
+  }));
+}
+
+function collectDraftFields(form) {
   const fields = {};
   for (const [name, value] of new FormData(form).entries()) {
     if (typeof value !== 'string') continue;
@@ -110,380 +177,114 @@ function collectTenderDraftFields(form) {
   return fields;
 }
 
-function restoreTenderDraftFields(form, fields) {
-  const controlledFields = new Set([
-    'department_division_choice',
-    'estimated_value',
-    'emd_required',
-    'emd_amount',
-    'payment_terms_option',
-  ]);
-
+function restoreDraftFields(form, fields) {
   Array.from(form.elements).forEach((field) => {
-    if (!field.name || field.type === 'hidden' || controlledFields.has(field.name)) return;
-    const values = Array.isArray(fields[field.name]) ? fields[field.name] : [];
-    if (field.type === 'checkbox') {
-      const shouldBeChecked = values.includes(field.value);
-      if (field.checked !== shouldBeChecked) field.click();
-      return;
+    if (!field.name) return;
+    const values = Array.isArray(fields[field.name]) ? fields[field.name].map(String) : [];
+    if (field.type === 'checkbox' || field.type === 'radio') {
+      field.checked = values.includes(field.value);
+    } else if (values.length) {
+      field.value = values[0];
     }
-    if (field.type === 'radio') {
-      const shouldBeChecked = values.includes(field.value);
-      if (field.checked !== shouldBeChecked) field.click();
-      return;
-    }
-    if (values.length) field.value = values[0];
   });
 }
 
-function normalizeDraftEquipment(rows) {
-  if (!Array.isArray(rows) || !rows.length) return [{ ...blankEquipment }];
-  return rows.map((row) => ({
-    type: String(row?.type || ''),
-    units: String(row?.units ?? blankEquipment.units),
-    make: String(row?.make || ''),
-    model: String(row?.model || ''),
-    capacity: String(row?.capacity || ''),
-    floors: String(row?.floors || ''),
-    year: String(row?.year || ''),
-    condition: String(row?.condition || ''),
-  }));
+function formatFileSize(file) {
+  if (!file) return '';
+  return file.size < 1024 * 1024
+    ? `${Math.max(1, Math.round(file.size / 1024))} KB`
+    : `${(file.size / (1024 * 1024)).toFixed(1)} MB`;
 }
 
-function normalizeDraftManpower(rows) {
-  if (!Array.isArray(rows)) return [];
-  return rows.map((row) => ({
-    designation: String(row?.designation || ''),
-    qualification: String(row?.qualification || ''),
-    experience: String(row?.experience || ''),
-    quantity: String(row?.quantity || ''),
-  }));
+function formatDateTime(value) {
+  if (!value) return '—';
+  const date = new Date(value);
+  return Number.isNaN(date.getTime()) ? value : date.toLocaleString('en-IN');
 }
 
-function normalizeDraftPaymentStages(stages) {
-  if (!Array.isArray(stages) || !stages.length) return [{ ...blankPaymentStage }];
-  return stages.map((stage) => ({
-    description: String(stage?.description || ''),
-    value: String(stage?.value || ''),
-  }));
+function getTenderReferencePreview(organisationName, tenders, now = new Date()) {
+  const words = String(organisationName || '').match(/[\p{L}\p{N}]+/gu) || [];
+  const initials = words.map((word) => word[0].toLocaleUpperCase()).join('') || 'ORG';
+  const dateParts = new Intl.DateTimeFormat('en-GB', {
+    timeZone: 'Asia/Kolkata',
+    day: '2-digit',
+    month: '2-digit',
+    year: 'numeric',
+  }).formatToParts(now);
+  const dateSuffix = ['day', 'month', 'year']
+    .map((part) => dateParts.find((item) => item.type === part)?.value || '')
+    .join('');
+  const prefix = `${initials}${dateSuffix}`;
+  const sequence = tenders.reduce((highest, tender) => {
+    const reference = String(tender.tender_reference || '');
+    if (!reference.startsWith(prefix)) return highest;
+    const suffix = reference.slice(prefix.length);
+    return /^\d+$/.test(suffix) ? Math.max(highest, Number(suffix)) : highest;
+  }, 0) + 1;
+  const previousTender = [...tenders].sort((first, second) => (
+    (Date.parse(second.created_at || second.updated_at || '') || 0)
+    - (Date.parse(first.created_at || first.updated_at || '') || 0)
+  ))[0];
+
+  return {
+    previousReference: previousTender?.tender_reference || '',
+    nextReference: `${prefix}${String(sequence).padStart(2, '0')}`,
+  };
 }
 
-function ChoicePicker({
-  id,
-  label,
-  name,
-  className = 'organisation-field',
-  options,
-  optionLabels = {},
-  value,
-  placeholder,
-  onChange,
-  children,
-}) {
-  const controlId = id || name || label.toLowerCase().replace(/[^a-z0-9]+/g, '-');
-  const labelId = `${controlId}-label`;
-  const valueId = `${controlId}-value`;
-  const listboxId = `${controlId}-options`;
-  const triggerRef = useRef(null);
-  const listboxRef = useRef(null);
-  const [isOpen, setIsOpen] = useState(false);
-  return (
-    <div className={className}>
-      <span id={labelId}>{label}</span>
-      <div
-        className="organisation-equipment-picker"
-        onBlur={(event) => {
-          if (!event.currentTarget.contains(event.relatedTarget)) setIsOpen(false);
-        }}
-        onKeyDown={(event) => {
-          if (event.key === 'Escape') {
-            setIsOpen(false);
-            triggerRef.current?.focus();
-            return;
-          }
-          if (event.key !== 'ArrowDown' && event.key !== 'ArrowUp') return;
-
-          event.preventDefault();
-          const optionButtons = Array.from(event.currentTarget.querySelectorAll('[role="option"]'));
-          if (!isOpen) {
-            setIsOpen(true);
-            window.requestAnimationFrame(() => listboxRef.current?.querySelector('[role="option"]')?.focus());
-            return;
-          }
-          const currentIndex = optionButtons.indexOf(event.target);
-          const direction = event.key === 'ArrowDown' ? 1 : -1;
-          const nextIndex = currentIndex < 0
-            ? (direction === 1 ? 0 : optionButtons.length - 1)
-            : Math.min(Math.max(currentIndex + direction, 0), optionButtons.length - 1);
-          optionButtons[nextIndex]?.focus();
-        }}
-      >
-        <button
-          ref={triggerRef}
-          type="button"
-          className="organisation-equipment-picker-trigger"
-          aria-labelledby={`${labelId} ${valueId}`}
-          aria-haspopup="listbox"
-          aria-expanded={isOpen}
-          aria-controls={listboxId}
-          onClick={() => setIsOpen((open) => !open)}
-        >
-          <span id={valueId}>{value ? optionLabels[value] || value : placeholder}</span>
-          <FiChevronDown aria-hidden="true" />
-        </button>
-        {isOpen && (
-          <div className="organisation-equipment-picker-options" id={listboxId} ref={listboxRef} role="listbox" aria-labelledby={labelId}>
-            {options.map((option) => (
-              <button
-                type="button"
-                role="option"
-                aria-selected={value === option}
-                key={option}
-                onClick={() => {
-                  onChange(option);
-                  setIsOpen(false);
-                  triggerRef.current?.focus();
-                }}
-              >
-                {optionLabels[option] || option}
-              </button>
-            ))}
-          </div>
-        )}
-      </div>
-      {name && <input type="hidden" name={name} value={value} />}
-      {children}
-    </div>
-  );
-}
-
-function SelectWithOther({ label, name, options, optionLabels = {}, value, onChange }) {
-  return (
-    <ChoicePicker
-      label={label}
-      name={name}
-      options={options}
-      optionLabels={optionLabels}
-      value={value}
-      placeholder="Not specified"
-      onChange={onChange}
-    >
-      {value === 'Other' && (
-        <input name={`${name}_other`} required placeholder={`Specify ${label.toLowerCase()}`} />
-      )}
-    </ChoicePicker>
-  );
-}
-
-function RequiredStandardsAndCertifications() {
-  const [otherStandardSelected, setOtherStandardSelected] = useState(false);
-  const [otherCertificationSelected, setOtherCertificationSelected] = useState(false);
-
-  return (
-    <fieldset className="organisation-requirement-field organisation-field--wide organisation-standards-certifications">
-      <legend>Required Standards &amp; Certifications</legend>
-      <div className="organisation-standards-certifications-groups">
-        <section>
-          <h3>Applicable standards <span>Optional</span></h3>
-          <div className="organisation-checklist organisation-checklist--compact">
-            {applicableStandardOptions.map((option) => (
-              <label key={option}>
-                <input
-                  type="checkbox"
-                  name="applicable_standard"
-                  value={option}
-                  onChange={(event) => {
-                    if (option === 'Other') setOtherStandardSelected(event.target.checked);
-                  }}
-                />
-                <span>{option}</span>
-              </label>
-            ))}
-          </div>
-          {otherStandardSelected && (
-            <label className="organisation-field organisation-requirement-custom">
-              <span>Specify other applicable standard</span>
-              <input name="applicable_standard_other" placeholder="Enter the standard or rule (optional)" />
-            </label>
-          )}
-          <label className="organisation-field organisation-requirement-custom">
-            <span>Standard number, edition / year or additional details (optional)</span>
-            <textarea name="applicable_standard_details" rows="2" placeholder="Add confirmed standard numbers or editions." />
-          </label>
-        </section>
-        <section>
-          <h3>Certifications <span>Optional</span></h3>
-          <div className="organisation-certification-list">
-            {certificationOptions.map((option) => (
-              <div className="organisation-certification-row" key={option}>
-                <label>
-                  <input
-                    type="checkbox"
-                    name="certification_option"
-                    value={option}
-                    onChange={(event) => {
-                      if (option === 'Other') setOtherCertificationSelected(event.target.checked);
-                    }}
-                  />
-                  <span>{option}</span>
-                </label>
-              </div>
-            ))}
-          </div>
-          {otherCertificationSelected && (
-            <label className="organisation-field organisation-requirement-custom">
-              <span>Other certification details (optional)</span>
-              <input name="certification_other" placeholder="Enter a certification if needed" />
-            </label>
-          )}
-        </section>
-      </div>
-    </fieldset>
-  );
-}
-
-function getOtherSelection(data, name) {
-  const selected = String(data.get(name) || '').trim();
-  return selected === 'Other'
-    ? String(data.get(`${name}_other`) || '').trim()
-    : selected;
-}
-
-function getChecklistValues(data, name) {
-  return data.getAll(name)
-    .map((value) => value === 'Other'
-      ? String(data.get(`${name}_other`) || '').trim() || 'Other'
-      : String(value).trim())
-    .filter(Boolean);
-}
-
-function joinRequirementLines(lines) {
-  return lines.filter(Boolean).join('\n');
-}
-
-function getPercentageHundredths(value) {
-  const match = String(value || '').trim().match(/^(\d+)(?:\.(\d{1,2}))?$/);
-  if (!match) return null;
-  return Number(match[1]) * 100 + Number((match[2] || '').padEnd(2, '0'));
-}
-
-function getPaymentTermsError(selection, mode, stages) {
-  if (!['Milestone Based', 'Custom Payment Terms'].includes(selection)) return '';
-  if (!stages.length) return 'Add at least one payment stage.';
-  if (stages.some((stage) => (
-    !stage.description.trim()
-    || !/^\d+(?:\.\d{1,2})?$/.test(stage.value.trim())
-    || Number(stage.value) <= 0
-  ))) {
-    return 'Enter a description and a positive percentage or amount for every payment stage.';
+function getTenderFileError(file, documentType) {
+  const acceptedTypes = new Set(['application/pdf']);
+  if (documentType.allowExcel) {
+    acceptedTypes.add('application/vnd.ms-excel');
+    acceptedTypes.add('application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
   }
-  if (mode === 'percentage') {
-    const total = stages.reduce((sum, stage) => sum + (getPercentageHundredths(stage.value) || 0), 0);
-    if (total !== 10000) return 'Percentage-based payment stages must total exactly 100%.';
+  if (!acceptedTypes.has(file.type)) {
+    return documentType.allowExcel
+      ? 'Choose a PDF or Excel file for the BOQ.'
+      : 'Choose a PDF file for this document.';
   }
+  if (file.size > 10 * 1024 * 1024) return 'Each document must be 10 MB or smaller.';
   return '';
 }
 
-function serializePaymentTerms(data, mode, stages) {
-  const selection = String(data.get('payment_terms_option') || '').trim();
-  if (!selection || !['Milestone Based', 'Custom Payment Terms'].includes(selection)) return selection;
-
-  const stageLines = stages.map((stage, index) => (
-    `Stage ${index + 1}: ${stage.description.trim()} | ${
-      mode === 'percentage' ? `${stage.value.trim()}%` : `INR ${stage.value.trim()}`
-    }`
-  ));
-  return [selection, `Basis: ${mode}`, ...stageLines].join('\n');
-}
-
-function getOrganisationFieldError(data) {
-  return data.get('department_division_choice') === 'Other'
-    && !String(data.get('department_division_choice_other') || '').trim()
-    ? 'Specify the department or division selected as Other.'
-    : '';
-}
-
-function getCommercialRequirementError(data, paymentTermsSelection, paymentValueMode, paymentStages) {
-  if (data.get('emd_required') === 'yes') {
-    const amount = String(data.get('emd_amount') || '').trim();
-    if (!amount || !/^\d+(?:\.\d{1,2})?$/.test(amount) || Number(amount) <= 0) {
-      return 'Enter the EMD amount when EMD is selected.';
-    }
-  }
-  return getPaymentTermsError(paymentTermsSelection, paymentValueMode, paymentStages);
-}
-
-function EquipmentTypePicker({ index, value, onChange }) {
-  return (
-    <ChoicePicker
-      id={`equipment-type-${index}`}
-      label="Equipment type"
-      options={equipmentTypes}
-      value={value}
-      placeholder="Select equipment"
-      onChange={onChange}
-    />
-  );
-}
-
-function hasEquipmentDetails(item) {
-  return Boolean(item.type || item.make.trim() || item.model.trim() || item.capacity.trim() || item.floors.trim() || item.year);
-}
-
-function getTenderScheduleError(data) {
+function getScheduleError(data) {
   const dateRules = [
-    {
-      earlier: 'bid_submission_start',
-      later: 'bid_submission_deadline',
-      field: 'bid_submission_deadline',
-      mustBeStrictlyAfter: true,
-      message: 'Bid submission deadline must be after bid submission start.',
-    },
-    {
-      earlier: 'bid_submission_deadline',
-      later: 'technical_bid_opening',
-      field: 'technical_bid_opening',
-      mustBeStrictlyAfter: false,
-      message: 'Technical bid opening cannot precede bid submission deadline.',
-    },
-    {
-      earlier: 'technical_bid_opening',
-      later: 'financial_bid_opening',
-      field: 'financial_bid_opening',
-      mustBeStrictlyAfter: false,
-      message: 'Financial bid opening cannot precede technical bid opening.',
-    },
+    ['bid_submission_start', 'bid_submission_deadline', 'Bid end date and time must be after the bid start date and time.'],
+    ['bid_submission_deadline', 'technical_bid_opening', 'Technical bid opening cannot precede the bid end date and time.'],
+    ['technical_bid_opening', 'financial_bid_opening', 'Financial bid opening cannot precede technical bid opening.'],
   ];
 
-  for (const rule of dateRules) {
-    const earlier = data.get(rule.earlier);
-    const later = data.get(rule.later);
+  for (const [earlierName, laterName, message] of dateRules) {
+    const earlier = data.get(earlierName);
+    const later = data.get(laterName);
     if (!earlier || !later) continue;
-
     const earlierTime = Date.parse(earlier);
     const laterTime = Date.parse(later);
-    if (!Number.isFinite(earlierTime) || !Number.isFinite(laterTime)) continue;
-
-    if (rule.mustBeStrictlyAfter ? laterTime <= earlierTime : laterTime < earlierTime) {
-      return { field: rule.field, message: rule.message };
+    if (Number.isFinite(earlierTime) && Number.isFinite(laterTime) && laterTime < earlierTime) {
+      return { field: laterName, message };
+    }
+    if (
+      earlierName === 'bid_submission_start'
+      && Number.isFinite(earlierTime)
+      && Number.isFinite(laterTime)
+      && laterTime === earlierTime
+    ) {
+      return { field: laterName, message };
     }
   }
-
   return null;
 }
 
-function getTenderApiErrorMessage(error) {
+function getApiErrorMessage(error) {
   const responseData = error.response?.data;
   if (typeof responseData?.detail === 'string') return responseData.detail;
   if (!responseData || typeof responseData !== 'object') return '';
-
   return Object.entries(responseData)
     .flatMap(([field, value]) => {
-      const fieldLabel = field.replace(/_/g, ' ');
-      const messages = Array.isArray(value) ? value : [value];
-      return messages
+      const label = field.replace(/_/g, ' ');
+      return (Array.isArray(value) ? value : [value])
         .filter((message) => typeof message === 'string')
-        .map((message) => `${fieldLabel}: ${message}`);
+        .map((message) => `${label}: ${message}`);
     })
     .join(' ');
 }
@@ -492,20 +293,13 @@ export default function CreateNewTenderPage() {
   const navigate = useNavigate();
   const { user } = useAuth();
   const formRef = useRef(null);
+  const nextAdditionalDocumentId = useRef(0);
+  const organisationDetailsTouched = useRef(false);
   const [step, setStep] = useState(0);
   const [visitedSteps, setVisitedSteps] = useState([0]);
   const [formRevision, setFormRevision] = useState(0);
-  const [departmentDivisionChoice, setDepartmentDivisionChoice] = useState('');
   const [isDraftReady, setIsDraftReady] = useState(false);
   const [draftStatus, setDraftStatus] = useState('Loading saved draft…');
-  const [equipment, setEquipment] = useState([blankEquipment]);
-  const [manpowerRows, setManpowerRows] = useState([]);
-  const [paymentStages, setPaymentStages] = useState([blankPaymentStage]);
-  const [paymentTermsSelection, setPaymentTermsSelection] = useState('');
-  const [paymentValueMode, setPaymentValueMode] = useState('percentage');
-  const [emdRequired, setEmdRequired] = useState('');
-  const [emdAmount, setEmdAmount] = useState('');
-  const [preview, setPreview] = useState(false);
   const [saved, setSaved] = useState('');
   const [saveError, setSaveError] = useState(false);
   const [isPublishing, setIsPublishing] = useState(false);
@@ -513,31 +307,33 @@ export default function CreateNewTenderPage() {
   const [isConsultancyDetails, setIsConsultancyDetails] = useState(false);
   const [contactCopyMessage, setContactCopyMessage] = useState('');
   const [tenderId, setTenderId] = useState(null);
+  const [tenderReference, setTenderReference] = useState('');
+  const [organisationProfile, setOrganisationProfile] = useState(null);
+  const [organisationDetails, setOrganisationDetails] = useState(getOrganisationDetails);
+  const [isCustomDistrict, setIsCustomDistrict] = useState(false);
+  const [existingTenders, setExistingTenders] = useState([]);
+  const [isLoadingTenderHistory, setIsLoadingTenderHistory] = useState(true);
+  const [tenderHistoryError, setTenderHistoryError] = useState('');
   const [organisationRequiredDocuments, setOrganisationRequiredDocuments] = useState([]);
   const [organisationDocumentsComplete, setOrganisationDocumentsComplete] = useState(false);
   const [organisationDocumentCheckError, setOrganisationDocumentCheckError] = useState('');
   const [isCheckingOrganisationDocuments, setIsCheckingOrganisationDocuments] = useState(false);
   const [showDocumentModal, setShowDocumentModal] = useState(false);
-  const [estimatedValue, setEstimatedValue] = useState('');
+  const [isSavingOrganisationDetails, setIsSavingOrganisationDetails] = useState(false);
+  const [tenderDocuments, setTenderDocuments] = useState(createTenderDocumentRows);
   const draftKey = user?.id ? `${tenderDraftStoragePrefix}${user.id}` : '';
 
-  const loadOrganisationDocumentStatus = useCallback(async (isRequestActive = () => true) => {
+  const loadOrganisationProfile = useCallback(async (isRequestActive = () => true) => {
     if (isRequestActive()) setIsCheckingOrganisationDocuments(true);
     try {
       const profile = await organisationGet('/organisation/profile/');
       if (!isRequestActive()) return false;
-
+      setOrganisationProfile(profile);
+      if (!organisationDetailsTouched.current) {
+        setOrganisationDetails(getOrganisationDetails(profile));
+      }
       setOrganisationRequiredDocuments(profile.required_documents || []);
       setOrganisationDocumentsComplete(Boolean(profile.documents_complete));
-      [
-        ['contact_person', profile.authorised_representative],
-        ['contact_email', profile.official_email],
-        ['contact_number', profile.mobile_number],
-      ].forEach(([name, value]) => {
-        const field = formRef.current?.elements.namedItem(name);
-        if (field && !field.value && value) field.value = value;
-      });
-      setFormRevision((revision) => revision + 1);
       setOrganisationDocumentCheckError('');
       if (!profile.documents_complete) setShowDocumentModal(true);
       return true;
@@ -554,11 +350,53 @@ export default function CreateNewTenderPage() {
   }, []);
 
   useEffect(() => {
-    if (!draftKey) return undefined;
+    let active = true;
+    let retryTimer;
+    const verifyProfile = async () => {
+      const loaded = await loadOrganisationProfile(() => active);
+      if (!loaded && active) {
+        retryTimer = window.setTimeout(
+          () => loadOrganisationProfile(() => active),
+          1000,
+        );
+      }
+    };
+    verifyProfile();
+    return () => {
+      active = false;
+      window.clearTimeout(retryTimer);
+    };
+  }, [loadOrganisationProfile]);
+
+  useEffect(() => {
+    let active = true;
+    organisationGet('/organisation/tenders/')
+      .then((tenders) => {
+        if (!Array.isArray(tenders)) {
+          throw new Error('Tender history response was not a list.');
+        }
+        if (active) setExistingTenders(tenders);
+      })
+      .catch(() => {
+        if (active) {
+          setTenderHistoryError('Previous tender number could not be loaded. The portal will assign the actual reference when saved.');
+        }
+      })
+      .finally(() => {
+        if (active) setIsLoadingTenderHistory(false);
+      });
+    return () => { active = false; };
+  }, []);
+
+  useEffect(() => {
+    if (!draftKey) {
+      setDraftStatus('Draft auto-saves in this browser.');
+      setIsDraftReady(true);
+      return undefined;
+    }
 
     let active = true;
-    let firstFrame = 0;
-    let secondFrame = 0;
+    let frame = 0;
     try {
       const serializedDraft = window.localStorage.getItem(draftKey);
       if (!serializedDraft) {
@@ -566,137 +404,85 @@ export default function CreateNewTenderPage() {
         setIsDraftReady(true);
         return undefined;
       }
-
       const draft = JSON.parse(serializedDraft);
-      if (draft?.version !== 1 || !draft.fields || typeof draft.fields !== 'object') {
+      if (![1, 2, 3].includes(draft?.version) || !draft.fields || typeof draft.fields !== 'object') {
         throw new Error('The saved draft format is not supported.');
       }
-
-      const fields = draft.fields;
-      setDraftStatus('Restoring saved draft…');
-      setDepartmentDivisionChoice(getStoredDraftField(fields, 'department_division_choice'));
-      setEstimatedValue(getStoredDraftField(fields, 'estimated_value'));
-      setEmdRequired(getStoredDraftField(fields, 'emd_required'));
-      setEmdAmount(getStoredDraftField(fields, 'emd_amount'));
-      setPaymentTermsSelection(getStoredDraftField(fields, 'payment_terms_option'));
-      setPaymentValueMode(draft.paymentValueMode === 'amount' ? 'amount' : 'percentage');
-      setEquipment(normalizeDraftEquipment(draft.equipment));
-      setManpowerRows(normalizeDraftManpower(draft.manpowerRows));
-      setPaymentStages(normalizeDraftPaymentStages(draft.paymentStages));
-      const restoredStep = Number.isInteger(draft.step) && draft.step >= 0 && draft.step < steps.length
-        ? draft.step
-        : 0;
-      setStep(restoredStep);
-      setVisitedSteps(
-        Array.isArray(draft.visitedSteps)
-          ? [...new Set(draft.visitedSteps.filter((index) => Number.isInteger(index) && index >= 0 && index < steps.length))]
-          : [0],
+      if (Number.isInteger(draft.step) && draft.step >= 0 && draft.step < steps.length) {
+        setStep(draft.step);
+      }
+      if (Array.isArray(draft.visitedSteps)) {
+        setVisitedSteps([...new Set(draft.visitedSteps.filter(
+          (index) => Number.isInteger(index) && index >= 0 && index < steps.length,
+        ))]);
+      }
+      const restoredOrganisationDetails = Object.fromEntries(
+        organisationProfileFields.map((field) => [
+          field,
+          String(draft.fields[field]?.[0] || ''),
+        ]),
       );
-
-      firstFrame = window.requestAnimationFrame(() => {
-        if (!active) return;
-        if (formRef.current) restoreTenderDraftFields(formRef.current, fields);
-        secondFrame = window.requestAnimationFrame(() => {
-          if (!active) return;
-          if (formRef.current) restoreTenderDraftFields(formRef.current, fields);
-          setDraftStatus('Saved draft restored. Changes auto-save in this browser.');
-          setIsDraftReady(true);
-        });
+      if (organisationProfileFields.some((field) => restoredOrganisationDetails[field])) {
+        organisationDetailsTouched.current = true;
+        setOrganisationDetails(restoredOrganisationDetails);
+      }
+      setDraftStatus('Restoring saved draft…');
+      frame = window.requestAnimationFrame(() => {
+        if (!active || !formRef.current) return;
+        restoreDraftFields(formRef.current, draft.fields);
+        setFormRevision((revision) => revision + 1);
+        setDraftStatus('Saved draft restored. Changes auto-save in this browser.');
+        setIsDraftReady(true);
       });
     } catch (error) {
       setDraftStatus(`Could not restore saved draft: ${error.message}`);
+      setIsDraftReady(true);
     }
 
     return () => {
       active = false;
-      window.cancelAnimationFrame(firstFrame);
-      window.cancelAnimationFrame(secondFrame);
+      window.cancelAnimationFrame(frame);
     };
   }, [draftKey]);
 
-  const persistTenderDraft = useCallback(() => {
+  const storeDraft = useCallback(() => {
     if (!draftKey || !formRef.current) {
-      setDraftStatus('Could not save draft because the organisation session is unavailable.');
-      return;
+      throw new Error('The organisation session is unavailable.');
     }
+    window.localStorage.setItem(draftKey, JSON.stringify({
+      version: 3,
+      savedAt: new Date().toISOString(),
+      fields: collectDraftFields(formRef.current),
+      step,
+      visitedSteps,
+    }));
+  }, [draftKey, step, visitedSteps]);
 
+  useEffect(() => {
+    if (!isDraftReady || !draftKey || !formRef.current) return;
     try {
-      window.localStorage.setItem(draftKey, JSON.stringify({
-        version: 1,
-        savedAt: new Date().toISOString(),
-        fields: collectTenderDraftFields(formRef.current),
-        departmentDivisionChoice,
-        equipment,
-        manpowerRows,
-        paymentStages,
-        paymentValueMode,
-        step,
-        visitedSteps,
-      }));
-      setDraftStatus('Draft saved in this browser.');
+      storeDraft();
     } catch (error) {
       setDraftStatus(`Could not auto-save draft: ${error.message}`);
     }
-  }, [
-    departmentDivisionChoice,
-    draftKey,
-    emdAmount,
-    emdRequired,
-    estimatedValue,
-    equipment,
-    manpowerRows,
-    paymentStages,
-    paymentTermsSelection,
-    paymentValueMode,
-    step,
-    visitedSteps,
-  ]);
+  }, [draftKey, formRevision, isDraftReady, step, storeDraft, visitedSteps]);
 
-  useEffect(() => {
-    if (!isDraftReady || !draftKey) return undefined;
-    persistTenderDraft();
-    return undefined;
-  }, [draftKey, formRevision, isDraftReady, persistTenderDraft]);
-
-  useEffect(() => {
-    let active = true;
-    let retryTimer;
-    const verifyDocuments = async () => {
-      const loaded = await loadOrganisationDocumentStatus(() => active);
-      if (!loaded && active) {
-        retryTimer = window.setTimeout(
-          () => loadOrganisationDocumentStatus(() => active),
-          1000,
-        );
-      }
-    };
-    verifyDocuments();
-    return () => {
-      active = false;
-      window.clearTimeout(retryTimer);
-    };
-  }, [loadOrganisationDocumentStatus]);
-
-  function isStepComplete(index) {
-    if (index === 0 && formRef.current && getOrganisationFieldError(new FormData(formRef.current))) return false;
-    if (index === 1 && equipment.some((item) => hasEquipmentDetails(item) && !item.type)) return false;
-    if (index === 3 && (
-      !organisationDocumentsComplete ||
-      !formRef.current?.querySelector('input[name="required_documents"]:checked')
-    )) return false;
-    if (index === 3 && formRef.current) {
-      const data = new FormData(formRef.current);
-      if (getCommercialRequirementError(data, paymentTermsSelection, paymentValueMode, paymentStages)) return false;
+  function saveDraft() {
+    try {
+      storeDraft();
+      setDraftStatus('Draft saved in this browser.');
+    } catch (error) {
+      setDraftStatus(`Could not save draft: ${error.message}`);
     }
-    const form = formRef.current;
-    if (!form) return false;
-    return requiredFieldsByStep[index].every((name) => {
-      const field = form.elements.namedItem(name);
-      if (!field || typeof field.checkValidity !== 'function' || !field.checkValidity()) return false;
-      return field.type === 'checkbox' || field.tagName === 'SELECT'
-        ? field.checked !== false && Boolean(field.value)
-        : Boolean(field.value.trim());
-    });
+  }
+
+  function markFormChanged() {
+    setFormRevision((revision) => revision + 1);
+  }
+
+  function updateOrganisationDetail(field, value) {
+    organisationDetailsTouched.current = true;
+    setOrganisationDetails((current) => ({ ...current, [field]: value }));
   }
 
   function visitStep(nextStep) {
@@ -704,109 +490,201 @@ export default function CreateNewTenderPage() {
     setVisitedSteps((visited) => visited.includes(nextStep) ? visited : [...visited, nextStep]);
   }
 
-  function updateManpowerRow(index, field, value) {
-    setManpowerRows((rows) => rows.map((row, rowIndex) => (
-      rowIndex === index ? { ...row, [field]: value } : row
-    )));
-  }
-
-  function updatePaymentStage(index, field, value) {
-    setPaymentStages((stages) => stages.map((stage, stageIndex) => (
-      stageIndex === index ? { ...stage, [field]: value } : stage
-    )));
-  }
-
-  function validateConditionalFields(currentStep) {
+  function getStepError(index) {
+    if (index === 0) {
+      if (!organisationProfile) {
+        return { message: 'Could not load the Organisation profile. Retry the profile check before continuing.' };
+      }
+      for (const name of organisationProfileFields) {
+        const field = formRef.current?.elements.namedItem(name);
+        if (!field || !field.checkValidity() || !String(field.value || '').trim()) {
+          return {
+            field: name,
+            message: field?.validationMessage || `Complete the required ${name.replace(/_/g, ' ')} field.`,
+          };
+        }
+      }
+      return null;
+    }
+    if (!formRef.current) return { message: 'The tender form is not ready yet.' };
     const form = formRef.current;
-    if (!form) return true;
     const data = new FormData(form);
-    const validationError = currentStep === 0
-      ? getOrganisationFieldError(data)
-      : currentStep === 3
-        ? getCommercialRequirementError(data, paymentTermsSelection, paymentValueMode, paymentStages)
-        : '';
-    if (!validationError) return true;
 
-    setSaved(validationError);
+    if (index === 1) {
+      for (const name of requiredTenderFields) {
+        const field = form.elements.namedItem(name);
+        if (!field || !field.checkValidity() || !String(data.get(name) || '').trim()) {
+          return {
+            field: name,
+            message: field?.validationMessage || `Complete the required ${name.replace(/_/g, ' ')} field.`,
+          };
+        }
+      }
+      const scheduleError = getScheduleError(data);
+      if (scheduleError) return scheduleError;
+    }
+    if (index === 2) {
+      const missingDocument = tenderDocuments.find((document) => (
+        document.required && !document.file && !document.uploadedAttachmentId
+      ));
+      if (missingDocument) {
+        return { message: `Upload the required ${missingDocument.title} document.` };
+      }
+    }
+    if (index === 3 && !data.get('terms_confirmation')) {
+      return { field: 'terms_confirmation', message: 'Confirm the declaration before submitting.' };
+    }
+    return null;
+  }
+
+  function isStepComplete(index) {
+    return !getStepError(index);
+  }
+
+  function validateStep(index) {
+    const error = getStepError(index);
+    if (!error) return true;
+    setSaved(error.message);
     setSaveError(true);
+    if (error.field) {
+      window.requestAnimationFrame(() => formRef.current?.elements.namedItem(error.field)?.focus());
+    }
     return false;
   }
 
-  function goNext(event) {
-    event.preventDefault();
-    if (!validateConditionalFields(step)) return;
+  async function goNext(event) {
+    event?.preventDefault();
+    if (!validateStep(step)) return;
+    if (step === 0 && !(await saveOrganisationDetails())) return;
     setSaved('');
     setSaveError(false);
     if (step < steps.length - 1) visitStep(step + 1);
   }
 
   function validateTenderForSubmission() {
-    if (!organisationDocumentsComplete) {
-      setStep(3);
-      setVisitedSteps((visited) => visited.includes(3) ? visited : [...visited, 3]);
-      setShowDocumentModal(true);
-      return false;
-    }
-
-    const data = new FormData(formRef.current);
-    const organisationError = getOrganisationFieldError(data);
-    if (organisationError) {
-      visitStep(0);
-      setSaved(organisationError);
-      setSaveError(true);
-      return false;
-    }
-    const commercialError = getCommercialRequirementError(
-      data,
-      paymentTermsSelection,
-      paymentValueMode,
-      paymentStages,
-    );
-    if (commercialError) {
-      visitStep(3);
-      setSaved(commercialError);
-      setSaveError(true);
-      return false;
-    }
-
-    const incompleteStep = steps.findIndex((_, index) => !isStepComplete(index));
-    if (incompleteStep !== -1) {
-      visitStep(incompleteStep);
-      setSaved(`Complete the required fields in ${steps[incompleteStep]} before publishing.`);
-      setSaveError(true);
-      const firstMissing = requiredFieldsByStep[incompleteStep].find((name) => {
-        const field = formRef.current?.elements.namedItem(name);
-        return !field || !field.checkValidity();
-      });
-      if (firstMissing) {
-        window.requestAnimationFrame(() => formRef.current?.elements.namedItem(firstMissing)?.focus());
+    for (let index = 0; index < steps.length; index += 1) {
+      if (!validateStep(index)) {
+        visitStep(index);
+        if (index === 0 && !organisationDocumentsComplete) setShowDocumentModal(true);
+        return false;
       }
-      return false;
     }
-
-    const scheduleError = getTenderScheduleError(data);
-    if (scheduleError) {
-      setSaved(scheduleError.message);
+    if (!organisationDocumentsComplete) {
+      setShowDocumentModal(true);
+      setSaved('Complete the required organisation profile documents before submitting a tender.');
       setSaveError(true);
-      window.requestAnimationFrame(() => formRef.current?.elements.namedItem(scheduleError.field)?.focus());
       return false;
     }
     return true;
   }
 
-  function showPublicationOptions() {
+  async function showPublicationOptions() {
     if (!validateTenderForSubmission()) return;
+    if (!(await saveOrganisationDetails())) return;
     setSaved('');
     setSaveError(false);
     setIsConsultancyDetails(false);
     setIsChoosingPublicationPath(true);
   }
 
+  function chooseTenderDocument(id, file) {
+    if (!file) return;
+    const documentType = tenderDocuments.find((document) => document.id === id);
+    const error = documentType ? getTenderFileError(file, documentType) : 'This document row is unavailable.';
+    if (error) {
+      setSaved(error);
+      setSaveError(true);
+      return;
+    }
+    setTenderDocuments((documents) => documents.map((document) => (
+      document.id === id ? { ...document, file, uploadedAttachmentId: null } : document
+    )));
+    setSaved('');
+    setSaveError(false);
+  }
+
+  function previewTenderDocument(file) {
+    if (!file) return;
+    const objectUrl = URL.createObjectURL(file);
+    const previewLink = document.createElement('a');
+    previewLink.href = objectUrl;
+    previewLink.target = '_blank';
+    previewLink.rel = 'noopener noreferrer';
+    previewLink.click();
+    window.setTimeout(() => URL.revokeObjectURL(objectUrl), 60000);
+  }
+
+  function downloadTenderDocument(file) {
+    if (!file) return;
+    const objectUrl = URL.createObjectURL(file);
+    const downloadLink = document.createElement('a');
+    downloadLink.href = objectUrl;
+    downloadLink.download = file.name;
+    document.body.appendChild(downloadLink);
+    downloadLink.click();
+    downloadLink.remove();
+    window.setTimeout(() => URL.revokeObjectURL(objectUrl), 60000);
+  }
+
+  async function saveOrganisationDetails() {
+    if (!organisationProfile || !formRef.current) {
+      setSaved('Could not save Organisation Details because the profile is unavailable.');
+      setSaveError(true);
+      return false;
+    }
+
+    const formData = new FormData(formRef.current);
+    const changes = Object.fromEntries(
+      organisationProfileFields
+        .map((field) => [field, String(formData.get(field) || '').trim()])
+        .filter(([field, value]) => value !== String(organisationProfile[field] || '')),
+    );
+    if (!Object.keys(changes).length) return true;
+
+    setIsSavingOrganisationDetails(true);
+    try {
+      const updatedProfile = await organisationWrite('patch', '/organisation/profile/', changes);
+      setOrganisationProfile(updatedProfile);
+      setOrganisationDetails(getOrganisationDetails(updatedProfile));
+      window.dispatchEvent(new CustomEvent('organisation-profile-updated', { detail: updatedProfile }));
+      return true;
+    } catch (error) {
+      setSaved(getApiErrorMessage(error) || 'Could not save Organisation Details.');
+      setSaveError(true);
+      return false;
+    } finally {
+      setIsSavingOrganisationDetails(false);
+    }
+  }
+
+  function addSupportingDocument() {
+    nextAdditionalDocumentId.current += 1;
+    setTenderDocuments((documents) => [...documents, {
+      id: `additional-${nextAdditionalDocumentId.current}`,
+      category: 'Supporting Documents',
+      title: 'Other Supporting Documents (Annexure, Formats, etc.)',
+      required: false,
+      accept: '.pdf,application/pdf',
+      allowExcel: false,
+      file: null,
+      uploadedAttachmentId: null,
+      additional: true,
+    }]);
+  }
+
+  function deleteTenderDocument(document) {
+    if (document.additional) {
+      setTenderDocuments((documents) => documents.filter((item) => item.id !== document.id));
+      return;
+    }
+    setTenderDocuments((documents) => documents.map((item) => (
+      item.id === document.id ? { ...item, file: null } : item
+    )));
+  }
+
   async function copyContactValue(value, label) {
     try {
-      if (!navigator.clipboard?.writeText) {
-        throw new Error('Clipboard access is unavailable.');
-      }
+      if (!navigator.clipboard?.writeText) throw new Error('Clipboard access is unavailable.');
       await navigator.clipboard.writeText(value);
       setContactCopyMessage(`${label} copied.`);
     } catch {
@@ -819,538 +697,635 @@ export default function CreateNewTenderPage() {
       setIsChoosingPublicationPath(false);
       return;
     }
+    if (!(await saveOrganisationDetails())) {
+      setIsChoosingPublicationPath(false);
+      return;
+    }
 
     const data = new FormData(formRef.current);
-
-    const technicalSpecifications = String(data.get('technical_specifications') || '').trim();
-    const applicableStandards = getChecklistValues(data, 'applicable_standard');
-    const certificationLines = data.getAll('certification_option').map((option) => {
-      const label = option === 'Other'
-        ? String(data.get('certification_other') || '').trim() || 'Other'
-        : option;
-      return label;
-    });
-    const manpowerLines = manpowerRows
-      .filter((row) => Object.values(row).some((value) => String(value).trim()))
-      .map((row, index) => {
-        const details = [
-          row.designation.trim(),
-          row.qualification.trim() ? `Qualification: ${row.qualification.trim()}` : '',
-          row.experience ? `Minimum experience: ${row.experience} years` : '',
-          row.quantity ? `Required quantity: ${row.quantity}` : '',
-        ].filter(Boolean);
-        return details.length ? `${index + 1}. ${details.join(' | ')}` : '';
-      });
-    const minimumExperienceLines = [
-      data.get('experience_years') ? `Minimum years: ${data.get('experience_years')}` : '',
-      data.get('completed_projects') ? `Completed projects: ${data.get('completed_projects')}` : '',
-      data.get('minimum_project_value')
-        ? `Minimum project value: ₹${data.get('minimum_project_value')}`
-        : '',
-    ];
-    const financialEligibilityLines = [
-      data.get('minimum_financial_turnover')
-        ? `Minimum financial turnover: ₹${data.get('minimum_financial_turnover')}`
-        : '',
-      data.get('financial_eligibility_details')
-        ? String(data.get('financial_eligibility_details')).trim()
-        : '',
-    ];
-    const paymentTerms = serializePaymentTerms(data, paymentValueMode, paymentStages);
+    const tenderTitle = String(data.get('tender_title') || '').trim();
+    const siteAddress = String(data.get('site_address') || '').trim();
+    const profileLocation = [
+      data.get('state'),
+      data.get('district'),
+    ].filter(Boolean).join(', ');
+    const selectedWorkTypes = data.getAll('type_of_work').map(String).filter(Boolean);
+    const scopeDescription = String(data.get('description') || '').trim();
     const payload = {
-      tender_title: data.get('tender_title') || '',
+      tender_title: tenderTitle,
       work_category: data.get('work_category') || '',
       tender_type: data.get('tender_type') || '',
-      description: data.get('description') || '',
-      project_name: data.get('project_name') || '',
-      project_location: data.get('project_location') || '',
-      site_address: data.get('site_address') || '',
-      department_division: getOtherSelection(data, 'department_division_choice'),
-      contact_person: data.get('contact_person') || '',
-      contact_email: data.get('contact_email') || '',
-      contact_number: data.get('contact_number') || '',
-      terms_confirmed: data.get('terms_confirmation') === 'on',
-      scope_category: data.get('scope_category') || '',
-      detailed_work_description: data.get('detailed_work_description') || '',
-      breakdown_response_requirements: data.get('breakdown_response_requirements') || '',
-      technical_specifications: technicalSpecifications,
-      safety_requirements: String(data.get('safety_requirements') || '').trim(),
-      inspection_requirements: joinRequirementLines([
-        applicableStandards.length ? `Applicable standards: ${applicableStandards.join(', ')}` : '',
-        data.get('applicable_standard_details')
-          ? `Standard number, edition/year or details: ${String(data.get('applicable_standard_details')).trim()}`
-          : '',
-      ]),
-      minimum_experience: joinRequirementLines(minimumExperienceLines),
-      technical_manpower: manpowerLines.join('\n'),
-      other_eligibility: String(data.get('other_eligibility') || '').trim(),
-      required_licences: String(data.get('required_licences') || '').trim(),
-      required_certifications: certificationLines.join('\n'),
-      financial_eligibility: joinRequirementLines(financialEligibilityLines),
-      required_documents: data.getAll('required_documents'),
+      description: scopeDescription,
+      project_name: tenderTitle,
+      project_location: profileLocation || siteAddress,
+      site_address: siteAddress,
+      contact_person: data.get('authorised_representative') || '',
+      contact_email: data.get('official_email') || '',
+      contact_number: data.get('mobile_number') || '',
+      scope_category: selectedWorkTypes.join(', '),
+      detailed_work_description: scopeDescription,
       estimated_value: data.get('estimated_value') || null,
-      emd_amount: data.get('emd_required') === 'yes' ? data.get('emd_amount') || null : null,
-      contract_duration: data.get('contract_duration') || '',
-      payment_terms: paymentTerms,
-      commercial_conditions: data.get('commercial_conditions') || '',
+      emd_amount: data.get('emd_amount') || null,
+      tender_fee: data.get('tender_fee') || null,
       publication_date: data.get('publication_date') || null,
-      document_download_start: data.get('document_download_start') || null,
-      document_download_end: data.get('document_download_end') || null,
-      pre_bid_meeting: data.get('pre_bid_meeting') || null,
-      clarification_deadline: data.get('clarification_deadline') || null,
       bid_submission_start: data.get('bid_submission_start') || null,
       bid_submission_deadline: data.get('bid_submission_deadline') || null,
       technical_bid_opening: data.get('technical_bid_opening') || null,
       financial_bid_opening: data.get('financial_bid_opening') || null,
-      general_terms: data.get('general_terms') || '',
-      special_conditions: data.get('special_conditions') || '',
-      contract_conditions: data.get('contract_conditions') || '',
-      equipment: equipment.filter(hasEquipmentDetails).map((item) => ({
-        equipment_type: item.type,
-        quantity: Number(item.units) || 1,
-        manufacturer: item.make,
-        model: item.model,
-        rated_capacity: item.capacity,
-        floors_stops: item.floors,
-        installation_year: item.year ? Number(item.year) : null,
-        existing_condition: item.condition,
-      })),
+      terms_confirmed: data.get('terms_confirmation') === 'on',
     };
+
     setIsPublishing(true);
     try {
-        const created = tenderId
-          ? await organisationWrite('patch', `/organisation/tenders/${tenderId}/`, payload)
-          : await organisationWrite('post', '/organisation/tenders/', payload);
-        setTenderId(created.id);
-        await organisationWrite('post', `/organisation/tenders/${created.id}/submit/`, {});
-        if (draftKey) {
-          try {
-            window.localStorage.removeItem(draftKey);
-          } catch (error) {
-            setDraftStatus(`Tender submitted, but its saved browser draft could not be cleared: ${error.message}`);
-          }
+      const created = tenderId
+        ? await organisationWrite('patch', `/organisation/tenders/${tenderId}/`, payload)
+        : await organisationWrite('post', '/organisation/tenders/', payload);
+      setTenderId(created.id);
+      setTenderReference(created.tender_reference || '');
+
+      for (const tenderDocument of tenderDocuments) {
+        if (!tenderDocument.file || tenderDocument.uploadedAttachmentId) continue;
+        const uploadData = new FormData();
+        uploadData.append('title', tenderDocument.title);
+        uploadData.append('category', tenderDocument.category);
+        uploadData.append('file', tenderDocument.file);
+        const uploaded = await organisationUpload(
+          `/organisation/tenders/${created.id}/attachments/`,
+          uploadData,
+        );
+        setTenderDocuments((documents) => documents.map((document) => (
+          document.id === tenderDocument.id
+            ? { ...document, uploadedAttachmentId: uploaded.id }
+            : document
+        )));
+      }
+
+      await organisationWrite('post', `/organisation/tenders/${created.id}/submit/`, {});
+      if (draftKey) {
+        try {
+          window.localStorage.removeItem(draftKey);
+        } catch (error) {
+          setDraftStatus(`Tender submitted, but its saved browser draft could not be cleared: ${error.message}`);
         }
-        navigate(`/organisation/payment?tender=${created.id}`);
+      }
+      navigate(`/organisation/payment?tender=${created.id}`);
     } catch (error) {
       setIsChoosingPublicationPath(false);
       if (error.response?.data?.code === 'required_documents_missing') {
         setOrganisationRequiredDocuments(error.response.data.required_documents || []);
         setShowDocumentModal(true);
       }
-      setSaved(getTenderApiErrorMessage(error) || 'Could not publish the tender or continue to payment.');
+      setSaved(getApiErrorMessage(error) || 'Could not publish the tender or continue to payment.');
       setSaveError(true);
     } finally {
       setIsPublishing(false);
     }
   }
 
-  function updateEquipment(index, field, value) {
-    setEquipment((items) => items.map((item, itemIndex) => itemIndex === index ? { ...item, [field]: value } : item));
+  const reviewData = formRef.current ? new FormData(formRef.current) : null;
+  const reviewValue = (name, fallback = '—') => {
+    const value = reviewData?.get(name);
+    return String(value || '').trim() || fallback;
+  };
+  const organisationFields = [
+    ['Organisation Type', 'organisation_type', 'select'],
+    ['Organisation / Society Name', 'organisation_name', 'text'],
+    ['Contact Person Name', 'authorised_representative', 'text'],
+    ['Designation', 'designation', 'text'],
+    ['State', 'state', 'state'],
+    ['City / District', 'district', 'district'],
+    ['Complete Address', 'registered_address', 'text'],
+    ['Mobile Number', 'mobile_number', 'tel'],
+    ['Email ID', 'official_email', 'email'],
+  ];
+  const currentState = organisationDetails.state;
+  const currentStateLabel = indianStateAliases[currentState] || currentState;
+  const stateOptions = indianStatesAndTerritories.map((state) => ({
+    value: state === currentStateLabel ? currentState : state,
+    label: state,
+  }));
+  if (currentState && !stateOptions.some((state) => state.value === currentState)) {
+    stateOptions.push({ value: currentState, label: currentStateLabel });
   }
-
-  function goNext(event) {
-    event.preventDefault();
-    if (step < steps.length - 1) visitStep(step + 1);
-  }
+  const districtOptions = organisationDetails.district ? [organisationDetails.district] : [];
+  const referencePreview = organisationProfile && !isLoadingTenderHistory && !tenderHistoryError
+    ? getTenderReferencePreview(organisationDetails.organisation_name, existingTenders)
+    : null;
+  const displayedTenderReference = tenderReference || referencePreview?.nextReference || '';
+  const activeDocuments = tenderDocuments.filter((document) => document.file || document.uploadedAttachmentId);
 
   return (
     <div className="organisation-page">
-      <div className="organisation-create-form-view" hidden={isChoosingPublicationPath}>
-      <div className="organisation-page-heading organisation-page-heading--form">
-        <div>
-          <nav className="organisation-breadcrumb" aria-label="Breadcrumb"><span>Tender Management</span><b>/</b><strong>Create New Tender</strong></nav>
-          <h1>Create New Tender</h1>
-          <p>Complete the required tender details, then choose Consultancy or Independent before continuing.</p>
-          <p className="organisation-form-hint" role="status">{draftStatus}</p>
+      <div className="organisation-create-form-view organisation-tender-create" hidden={isChoosingPublicationPath}>
+        <div className="organisation-page-heading organisation-page-heading--form">
+          <div>
+            <nav className="organisation-breadcrumb" aria-label="Breadcrumb">
+              <span>Tender Management</span><b>/</b><strong>Create New Tender</strong>
+            </nav>
+            <h1>Create New Tender</h1>
+            <p>Complete the four stages to submit your tender.</p>
+            <p className="organisation-form-hint" role="status">{draftStatus}</p>
+          </div>
         </div>
-      </div>
 
-      {saved && <div className={`organisation-save-note${saveError ? ' organisation-save-note--error' : ''}`} role={saveError ? 'alert' : 'status'}>{saved}</div>}
-      {organisationDocumentCheckError && (
-        <div className="organisation-save-note organisation-save-note--error" role="alert">
-          <span>{organisationDocumentCheckError}</span>
-          <button
-            type="button"
-            className="organisation-secondary-action"
-            onClick={() => loadOrganisationDocumentStatus()}
-            disabled={isCheckingOrganisationDocuments}
-          >
-            {isCheckingOrganisationDocuments ? 'Checking…' : 'Retry document check'}
-          </button>
-        </div>
-      )}
-
-      <div className="organisation-stepper" aria-label="Tender form progress">
-        {steps.map((label, index) => {
-          const complete = isStepComplete(index);
-          const incomplete = visitedSteps.includes(index) && !complete;
-          return (
-            <Fragment key={label}>
-              <button
-                type="button"
-                className={`${index === step ? 'active' : ''} ${complete ? 'complete' : ''} ${incomplete ? 'incomplete' : ''}`}
-                onClick={() => visitStep(index)}
-              >
-                <span>{complete && <FiCheck />}</span>
-                <small>{label}</small>
-              </button>
-              {index < steps.length - 1 && <FiChevronRight className="organisation-stepper-arrow" aria-hidden="true" />}
-            </Fragment>
-          );
-        })}
-      </div>
-
-      <form
-        className="organisation-form"
-        ref={formRef}
-        noValidate
-        onSubmit={goNext}
-        onInput={() => setFormRevision((revision) => revision + 1)}
-        onChange={() => setFormRevision((revision) => revision + 1)}
-      >
-        <section className="organisation-form-section">
-          <div className="organisation-form-section-heading">
-            <h2>{steps[step]}</h2>
+        {saved && (
+          <div className={`organisation-save-note${saveError ? ' organisation-save-note--error' : ''}`} role={saveError ? 'alert' : 'status'}>
+            {saved}
           </div>
-
-          <div className="organisation-form-step" hidden={step !== 0}>
-            <div className="organisation-form-grid">
-              <label className="organisation-field organisation-field--wide"><span>Tender title <span className="organisation-required-asterisk" aria-hidden="true">*</span></span><input name="tender_title" required placeholder="Enter tender title" /></label>
-              <label className="organisation-field"><span>Tender category <span className="organisation-required-asterisk" aria-hidden="true">*</span></span><select name="work_category" required defaultValue=""><option value="" disabled>Select category</option><option>Lift Annual Maintenance</option><option>Escalator Maintenance</option><option>Lift Installation</option><option>Lift Modernisation</option><option>Safety Inspection / Audit</option></select><small>What service or equipment is being procured.</small></label>
-              <label className="organisation-field"><span>Tender type <span className="organisation-required-asterisk" aria-hidden="true">*</span></span><select name="tender_type" required defaultValue=""><option value="" disabled>Select tender type</option><option>Open Tender</option><option>RWA Tender</option><option>Government Tender</option></select></label>
-              <label className="organisation-field organisation-field--wide"><span>Tender summary <span className="organisation-required-asterisk" aria-hidden="true">*</span></span><textarea name="description" required rows="3" placeholder="Briefly explain why this procurement is needed." /><small>Detailed tasks and deliverables are entered in the Equipment & Scope section.</small></label>
-              <label className="organisation-field"><span>Project name <span className="organisation-required-asterisk" aria-hidden="true">*</span></span><input name="project_name" required /></label>
-              <label className="organisation-field"><span>Project location <span className="organisation-required-asterisk" aria-hidden="true">*</span></span><input name="project_location" required placeholder="City / district" /></label>
-              <label className="organisation-field organisation-field--wide"><span>Site address <span className="organisation-required-asterisk" aria-hidden="true">*</span></span><textarea name="site_address" required rows="3" placeholder="Enter full site address including postal code" /></label>
-              <SelectWithOther
-                label="Department / division"
-                name="department_division_choice"
-                options={departmentDivisionOptions}
-                optionLabels={departmentDivisionLabels}
-                value={departmentDivisionChoice}
-                onChange={setDepartmentDivisionChoice}
-              />
-              <p className="organisation-form-hint">Tender contact details are prefilled from your organisation profile; edit them if this tender has a different contact.</p>
-              <label className="organisation-field"><span>Tender contact person <span className="organisation-required-asterisk" aria-hidden="true" placeholder="Enter contact person's name">*</span></span><input name="contact_person" required /></label>
-              <label className="organisation-field"><span>Tender contact email <span className="organisation-required-asterisk" aria-hidden="true">*</span></span><input name="contact_email" required type="email" /></label>
-              <label className="organisation-field"><span>Tender contact number <span className="organisation-required-asterisk" aria-hidden="true">*</span></span><input name="contact_number" required type="tel" /></label>
-            </div>
-          </div>
-
-          <div className="organisation-form-step" hidden={step !== 1}>
-            <div className="organisation-equipment">
-              {equipment.map((item, index) => (
-                <fieldset className="organisation-equipment-card" key={index}>
-                  <legend>Equipment {index + 1}</legend>
-                  <div className="organisation-form-grid">
-                    <EquipmentTypePicker
-                      index={index}
-                      value={item.type}
-                      onChange={(value) => updateEquipment(index, 'type', value)}
-                    />
-                    <label className="organisation-field"><span>Quantity of items</span><input type="number" min="1" value={item.units} onChange={(event) => updateEquipment(index, 'units', event.target.value)} /></label>
-                    <label className="organisation-field"><span>Manufacturer / make</span><input value={item.make} onChange={(event) => updateEquipment(index, 'make', event.target.value)} /></label>
-                    <label className="organisation-field"><span>Model</span><input value={item.model} onChange={(event) => updateEquipment(index, 'model', event.target.value)} /></label>
-                    <label className="organisation-field"><span>Rated Load capacity</span><input value={item.capacity} onChange={(event) => updateEquipment(index, 'capacity', event.target.value)} placeholder="e.g. 6 persons / 408 kg" /></label>
-                    <label className="organisation-field"><span>Number of Floors / stops</span><input value={item.floors} onChange={(event) => updateEquipment(index, 'floors', event.target.value)} /></label>
-                    <label className="organisation-field"><span>Installation year</span><input type="number" min="1950" value={item.year} onChange={(event) => updateEquipment(index, 'year', event.target.value)} /></label>
-                    <ChoicePicker
-                      id={`equipment-condition-${index}`}
-                      label="Current condition"
-                      options={equipmentConditionOptions}
-                      value={item.condition}
-                      placeholder="Select condition"
-                      onChange={(value) => updateEquipment(index, 'condition', value)}
-                    />
-                  </div>
-                  {equipment.length > 1 && (
-                    <button type="button" className="organisation-remove-button" onClick={() => setEquipment((items) => items.filter((_, itemIndex) => itemIndex !== index))}>
-                      <FiTrash2 /> Remove equipment
-                    </button>
-                  )}
-                </fieldset>
-              ))}
-              <button type="button" className="organisation-secondary-action" onClick={() => setEquipment((items) => [...items, { ...blankEquipment }])}>
-                <FiPlus /> Add Equipment
-              </button>
-            </div>
-            <div className="organisation-form-grid">
-              <label className="organisation-field organisation-field--wide"><span>Service / contract model</span><select name="scope_category" defaultValue=""><option value="">Select if applicable</option><option>Annual Maintenance Contract (AMC)</option><option>Comprehensive Maintenance</option><option>Lift Installation</option><option>Modernisation</option><option>Safety Inspection / Audit</option><option>Repair and Replacement</option></select><small>This describes the delivery model; Tender category identifies the service area.</small></label>
-              <label className="organisation-field organisation-field--wide"><span>Detailed scope of work <span className="organisation-required-asterisk" aria-hidden="true">*</span></span><textarea name="detailed_work_description" required rows="5" placeholder="List the tasks, quantities, deliverables and response expectations." /></label>
-              <label className="organisation-field organisation-field--wide"><span>Breakdown response requirements</span><textarea name="breakdown_response_requirements" rows="3" placeholder="Specify response time, escalation and emergency support requirements." /></label>
-            </div>
-          </div>
-
-          <div className="organisation-form-step" hidden={step !== 2}>
-            <div className="organisation-form-grid">
-              <label className="organisation-field organisation-field--wide"><span>Technical specifications <span className="organisation-required-asterisk" aria-hidden="true">*</span></span><textarea name="technical_specifications" required rows="5" placeholder="Enter the specifications applicable to this procurement." /></label>
-              <p className="organisation-form-hint">Quantity, capacity and floors / stops remain in Equipment &amp; Scope.</p>
-              <label className="organisation-field organisation-field--wide"><span>Safety and inspection requirements</span><textarea name="safety_requirements" rows="4" placeholder="Enter the safety and inspection requirements for this tender." /></label>
-
-              <label className="organisation-field"><span>Minimum relevant experience (years)</span><input name="experience_years" type="number" min="0" step="1" /></label>
-              <label className="organisation-field"><span>Completed similar projects</span><input name="completed_projects" type="number" min="0" step="1" /></label>
-              <label className="organisation-field"><span>Minimum project value (₹)</span><input name="minimum_project_value" type="number" min="0" step="0.01" /></label>
-
-              <fieldset className="organisation-requirement-field organisation-field--wide">
-                <legend>Technical manpower requirement (optional)</legend>
-                <div className="organisation-manpower-list">
-                  {manpowerRows.map((row, index) => (
-                    <div className="organisation-manpower-row" key={index}>
-                      <label className="organisation-field">
-                        <span>Designation / Role</span>
-                        <input
-                          list="technical-manpower-roles"
-                          value={row.designation}
-                          onChange={(event) => updateManpowerRow(index, 'designation', event.target.value)}
-                          placeholder="Choose or enter a role"
-                        />
-                      </label>
-                      <label className="organisation-field">
-                        <span>Qualification</span>
-                        <input value={row.qualification} onChange={(event) => updateManpowerRow(index, 'qualification', event.target.value)} />
-                      </label>
-                      <label className="organisation-field">
-                        <span>Minimum experience (years)</span>
-                        <input type="number" min="0" step="0.1" value={row.experience} onChange={(event) => updateManpowerRow(index, 'experience', event.target.value)} />
-                      </label>
-                      <label className="organisation-field">
-                        <span>Required quantity</span>
-                        <input type="number" min="1" step="1" value={row.quantity} onChange={(event) => updateManpowerRow(index, 'quantity', event.target.value)} />
-                      </label>
-                      <button
-                        type="button"
-                        className="organisation-remove-button"
-                        aria-label={`Remove manpower row ${index + 1}`}
-                        onClick={() => setManpowerRows((rows) => rows.filter((_, rowIndex) => rowIndex !== index))}
-                      >
-                        <FiTrash2 aria-hidden="true" /> Remove
-                      </button>
-                    </div>
-                  ))}
-                </div>
-                <datalist id="technical-manpower-roles">
-                  {['Lift Engineer', 'Supervisor', 'Lift Technician', 'Safety Officer', 'Other'].map((role) => <option value={role} key={role} />)}
-                </datalist>
-                <button type="button" className="organisation-secondary-action" onClick={() => setManpowerRows((rows) => [...rows, { ...blankManpowerRow }])}>
-                  <FiPlus aria-hidden="true" /> Add Manpower
-                </button>
-              </fieldset>
-
-              <label className="organisation-field"><span>Minimum average annual turnover Last 3 year (₹)</span><input name="minimum_financial_turnover" type="number" min="0" step="0.01" /></label>
-              <label className="organisation-field"><span>Financial eligibility details</span><textarea name="financial_eligibility_details" rows="3" placeholder="Add the existing turnover / financial eligibility conditions." /></label>
-              <label className="organisation-field organisation-field--wide"><span>Eligibility criteria and additional details <span className="organisation-required-asterisk" aria-hidden="true">*</span></span><textarea name="other_eligibility" required rows="4" placeholder="Enter the tender's additional eligibility requirements." /></label>
-
-              <label className="organisation-field organisation-field--wide"><span>Required licences</span><textarea name="required_licences" rows="3" placeholder="Enter any required statutory or contractor licences." /></label>
-              <RequiredStandardsAndCertifications />
-            </div>
-          </div>
-
-          <div className="organisation-form-step" hidden={step !== 3}>
-            <div className="organisation-required-docs-note">
-              Your organisation profile documents must be submitted before publishing. <button type="button" onClick={() => setShowDocumentModal(true)}>View profile requirements</button>
-            </div>
-            <p className="organisation-checklist-note">Select the documents bidders must submit with their bids. Nothing is preselected; choose at least one.</p>
-            <div className="organisation-checklist">
-              {['Company registration', 'PAN', 'GST registration', 'Experience certificates','Udyam (MSME)', 'Catalog', 'Work orders', 'Completion certificates', 'Technical compliance', 'Licences and certifications', 'Financial documents', 'Other supporting documents'].map((document) => (
-                <label key={document}><input type="checkbox" name="required_documents" value={document} /><span>{document}</span></label>
-              ))}
-            </div>
-            <div className="organisation-form-grid">
-              <label className="organisation-field organisation-field--wide">
-                <span>Estimated tender value (₹) <span className="organisation-required-asterisk" aria-hidden="true">*</span></span>
-                <input
-                  name="estimated_value"
-                  type="number"
-                  min="1"
-                  step="0.01"
-                  value={estimatedValue}
-                  onChange={(event) => setEstimatedValue(event.target.value)}
-                  required
-                />
-                <small>Enter the estimated project value for tender details. Admin will assign the Organisation publication fee after submission.</small>
-              </label>
-              <div className="organisation-field organisation-field--wide">
-                <div className="organisation-emd-fields">
-                  <div className="organisation-field">
-                    <span id="emd-required-label">EMD required? <small>Optional</small></span>
-                    <input type="hidden" name="emd_required" value={emdRequired} />
-                    <div className="organisation-emd-choice" role="group" aria-labelledby="emd-required-label">
-                      <button
-                        type="button"
-                        className={emdRequired === 'yes' ? 'is-selected' : ''}
-                        aria-pressed={emdRequired === 'yes'}
-                        onClick={() => setEmdRequired('yes')}
-                      >
-                        Yes
-                      </button>
-                      <button
-                        type="button"
-                        className={emdRequired === 'no' ? 'is-selected' : ''}
-                        aria-pressed={emdRequired === 'no'}
-                        onClick={() => setEmdRequired('no')}
-                      >
-                        No
-                      </button>
-                    </div>
-                    <small>Choose Yes to enter an EMD amount. Leave both unselected if not applicable.</small>
-                  </div>
-                  {emdRequired === 'yes' && (
-                    <label className="organisation-field organisation-emd-amount-card">
-                      <span>Enter EMD amount (₹) <span className="organisation-required-asterisk" aria-hidden="true">*</span></span>
-                      <input
-                        name="emd_amount"
-                        type="number"
-                        min="0.01"
-                        step="0.01"
-                        value={emdAmount}
-                        onChange={(event) => setEmdAmount(event.target.value)}
-                        required
-                      />
-                      <small>Required because EMD is enabled.</small>
-                    </label>
-                  )}
-                </div>
-              </div>
-              <label className="organisation-field"><span>Contract duration</span><input name="contract_duration" placeholder="e.g. 24 months" /></label>
-              <ChoicePicker
-                className="organisation-field organisation-field--wide"
-                label="Payment terms"
-                name="payment_terms_option"
-                options={paymentTermOptions}
-                value={paymentTermsSelection}
-                placeholder="Select if applicable"
-                onChange={setPaymentTermsSelection}
-              >
-                <small>Custom and milestone schedules support percentage splits or fixed rupee amounts.</small>
-              </ChoicePicker>
-              {['Milestone Based', 'Custom Payment Terms'].includes(paymentTermsSelection) && (
-                <div className="organisation-payment-schedule organisation-field--wide">
-                  <label className="organisation-field">
-                    <span>Stage value type</span>
-                    <select value={paymentValueMode} onChange={(event) => setPaymentValueMode(event.target.value)}>
-                      <option value="percentage">Percentage of contract value</option>
-                      <option value="amount">Fixed amount (₹)</option>
-                    </select>
-                  </label>
-                  {paymentValueMode === 'percentage' && (
-                    <p className="organisation-payment-schedule-total">
-                      Percentage total: {(paymentStages.reduce((sum, stage) => sum + (getPercentageHundredths(stage.value) || 0), 0) / 100).toFixed(2)}% (must equal 100%)
-                    </p>
-                  )}
-                  {paymentStages.map((stage, index) => (
-                    <div className="organisation-payment-stage" key={index}>
-                      <label className="organisation-field">
-                        <span>Stage {index + 1} description</span>
-                        <input
-                          value={stage.description}
-                          onChange={(event) => updatePaymentStage(index, 'description', event.target.value)}
-                          required
-                          placeholder="e.g. Material delivery"
-                        />
-                      </label>
-                      <label className="organisation-field">
-                        <span>{paymentValueMode === 'percentage' ? 'Percentage' : 'Amount (₹)'}</span>
-                        <input
-                          type="number"
-                          min="0.01"
-                          max={paymentValueMode === 'percentage' ? '100' : undefined}
-                          step="0.01"
-                          value={stage.value}
-                          onChange={(event) => updatePaymentStage(index, 'value', event.target.value)}
-                          required
-                        />
-                      </label>
-                      <button
-                        type="button"
-                        className="organisation-remove-button"
-                        aria-label={`Remove payment stage ${index + 1}`}
-                        onClick={() => setPaymentStages((stages) => stages.filter((_, stageIndex) => stageIndex !== index))}
-                      >
-                        <FiTrash2 aria-hidden="true" /> Remove stage
-                      </button>
-                    </div>
-                  ))}
-                  <button type="button" className="organisation-secondary-action" onClick={() => setPaymentStages((stages) => [...stages, { ...blankPaymentStage }])}>
-                    <FiPlus aria-hidden="true" /> Add payment stage
-                  </button>
-                </div>
-              )}
-              <label className="organisation-field organisation-field--wide"><span>Other commercial conditions</span><textarea name="commercial_conditions" rows="4" /></label>
-            </div>
-          </div>
-
-          <div className="organisation-form-step" hidden={step !== 4}>
-            <div className="organisation-form-grid">
-              {[
-                { label: 'Tender publication date', name: 'publication_date' },
-                { label: 'Document download start date', name: 'document_download_start' },
-                { label: 'Document download end date', name: 'document_download_end' },
-                { label: 'Pre-bid meeting', name: 'pre_bid_meeting' },
-                { label: 'Clarification deadline', name: 'clarification_deadline' },
-                { label: 'Bid submission start', name: 'bid_submission_start' },
-                { label: 'Bid submission deadline', name: 'bid_submission_deadline' },
-                { label: 'Technical bid opening', name: 'technical_bid_opening' },
-                { label: 'Financial bid opening', name: 'financial_bid_opening' },
-              ].map(({ label, name }) => (
-                <label className="organisation-field" key={label}>
-                  <span>{label}</span>
-                  <input name={name} type="datetime-local" />
-                </label>
-              ))}
-              <label className="organisation-field organisation-field--wide"><span>General terms and conditions <span className="organisation-required-asterisk" aria-hidden="true">*</span></span><textarea name="general_terms" required rows="5" /></label>
-              <label className="organisation-field organisation-field--wide"><span>Special conditions</span><textarea name="special_conditions" rows="3" /></label>
-              <label className="organisation-field organisation-field--wide"><span>Contract conditions</span><textarea name="contract_conditions" rows="3" /></label>
-              <label className="organisation-check-confirm organisation-field--wide"><input type="checkbox" name="terms_confirmation" required /><span>I confirm that this tender has been reviewed by the authorised organisation representative. <span className="organisation-required-asterisk" aria-hidden="true">*</span></span></label>
-            </div>
-          </div>
-        </section>
-
-        <div className="organisation-form-actions">
-          <button type="button" className="organisation-secondary-action" disabled={step === 0} onClick={() => visitStep(step - 1)}>Previous</button>
-          <button type="button" className="organisation-secondary-action" disabled={!isDraftReady || !draftKey} onClick={persistTenderDraft}>Save draft</button>
-          <button type="button" className="organisation-secondary-action" onClick={() => setPreview(true)}>Preview</button>
-          {step < steps.length - 1 ? (
-            <button type="button" className="organisation-primary-action" onClick={goNext}>Next</button>
-          ) : (
+        )}
+        {organisationDocumentCheckError && (
+          <div className="organisation-save-note organisation-save-note--error" role="alert">
+            <span>{organisationDocumentCheckError}</span>
             <button
               type="button"
-              className="organisation-primary-action"
-              disabled={isPublishing || !organisationDocumentsComplete}
-              onClick={showPublicationOptions}
+              className="organisation-secondary-action"
+              onClick={() => loadOrganisationProfile()}
+              disabled={isCheckingOrganisationDocuments}
             >
-              Publish
+              {isCheckingOrganisationDocuments ? 'Checking…' : 'Retry document check'}
             </button>
-          )}
-        </div>
-      </form>
+          </div>
+        )}
 
-      {preview && (
-        <div className="organisation-dialog-backdrop" role="presentation">
-          <section className="organisation-dialog" role="dialog" aria-modal="true" aria-labelledby="tender-preview-title">
-            <button type="button" className="organisation-dialog-close" onClick={() => setPreview(false)} aria-label="Close preview"><FiCheck /></button>
-            <span className="organisation-dialog-tag">Tender Preview</span>
-            <h2 id="tender-preview-title">Tender Preview</h2>
-            <p>This preview is based on the current form state. It is not submitted or published.</p>
-            <div className="organisation-preview-grid">
-              <div><span>Organisation</span><strong>From saved organisation profile</strong></div>
-              <div><span>Category</span><strong>{formRef.current?.elements.namedItem('work_category')?.value || 'Not selected'}</strong></div>
-              <div><span>Submission deadline</span><strong>{formRef.current?.elements.namedItem('bid_submission_deadline')?.value || 'Not configured'}</strong></div>
-            </div>
-            <button type="button" className="organisation-primary-action" onClick={() => setPreview(false)}>Close Preview</button>
-          </section>
+        <div className="organisation-stepper organisation-stepper--four" aria-label="Tender form progress">
+          {steps.map((label, index) => {
+            const complete = index < step && isStepComplete(index);
+            return (
+              <Fragment key={label}>
+                <button
+                  type="button"
+                  className={`${index === step ? 'active' : ''} ${complete ? 'complete' : ''}`}
+                  aria-current={index === step ? 'step' : undefined}
+                  onClick={() => visitStep(index)}
+                >
+                  <span>{complete ? <FiCheck aria-hidden="true" /> : index + 1}</span>
+                  <small>{label}</small>
+                </button>
+                {index < steps.length - 1 && <FiChevronRight className="organisation-stepper-arrow" aria-hidden="true" />}
+              </Fragment>
+            );
+          })}
         </div>
-      )}
-      {showDocumentModal && (
-        <MandatoryDocumentsModal
-          requiredDocuments={organisationRequiredDocuments}
-          onClose={() => setShowDocumentModal(false)}
-          onUploadNow={() => {
-            setShowDocumentModal(false);
-            navigate('/organisation/profile#supporting-documents');
-          }}
-        />
-      )}
+
+        <form
+          className="organisation-form"
+          ref={formRef}
+          noValidate
+          onSubmit={goNext}
+          onInput={markFormChanged}
+          onChange={markFormChanged}
+        >
+          <section className="organisation-form-section">
+            <div className={`organisation-form-section-heading${step === 2 ? ' organisation-form-section-heading--upload' : ''}`}>
+              <span>{step === 2 ? 'Step 3:' : `Step ${step + 1} of ${steps.length}`}</span>
+              <h2>{step === 2 ? 'Upload Tender Documents' : steps[step]}</h2>
+            </div>
+
+            <div className="organisation-form-step organisation-profile-summary-step" hidden={step !== 0}>
+              <div className="organisation-tender-create-grid">
+                {organisationFields.map(([label, name, type]) => (
+                  <label className="organisation-field" key={label}>
+                    <span>{label} <span className="organisation-required-asterisk" aria-hidden="true">*</span></span>
+                    {type === 'select' ? (
+                      <select
+                        name={name}
+                        value={organisationDetails[name]}
+                        required
+                        onChange={(event) => updateOrganisationDetail(name, event.target.value)}
+                      >
+                        <option value="" disabled>Select organisation type</option>
+                        <option value="rwa">RWA / Housing Society</option>
+                        <option value="government">Government Department</option>
+                        <option value="educational">Educational Institution</option>
+                        <option value="commercial">Commercial / Private Organisation</option>
+                        <option value="other">Other Eligible Institution</option>
+                      </select>
+                    ) : type === 'state' ? (
+                      <select
+                        name={name}
+                        value={organisationDetails[name]}
+                        required
+                        onChange={(event) => {
+                          const selectedState = event.target.value;
+                          if (selectedState !== organisationDetails.state) {
+                            updateOrganisationDetail('district', '');
+                            setIsCustomDistrict(false);
+                          }
+                          updateOrganisationDetail(name, selectedState);
+                        }}
+                      >
+                        <option value="" disabled>Select state</option>
+                        {stateOptions.map((state) => <option key={state.value} value={state.value}>{state.label}</option>)}
+                      </select>
+                    ) : type === 'district' ? (
+                      <>
+                        <select
+                          name={isCustomDistrict ? 'district_choice' : name}
+                          value={isCustomDistrict ? '__other__' : organisationDetails[name]}
+                          required={!isCustomDistrict}
+                          onChange={(event) => {
+                            if (event.target.value === '__other__') {
+                              setIsCustomDistrict(true);
+                              return;
+                            }
+                            setIsCustomDistrict(false);
+                            updateOrganisationDetail(name, event.target.value);
+                          }}
+                        >
+                          <option value="" disabled>Select city / district</option>
+                          {districtOptions.map((district) => <option key={district} value={district}>{district}</option>)}
+                          <option value="__other__">Other / Enter manually</option>
+                        </select>
+                        {isCustomDistrict && (
+                          <input
+                            name={name}
+                            type="text"
+                            value={organisationDetails[name]}
+                            required
+                            placeholder="Enter city / district"
+                            onChange={(event) => updateOrganisationDetail(name, event.target.value)}
+                          />
+                        )}
+                      </>
+                    ) : (
+                      <input
+                        name={name}
+                        type={type}
+                        value={organisationDetails[name]}
+                        required
+                        onChange={(event) => updateOrganisationDetail(name, event.target.value)}
+                      />
+                    )}
+                  </label>
+                ))}
+              </div>
+              {!organisationDocumentsComplete && (
+                <p className="organisation-profile-summary-warning" role="status">
+                  Complete the required organisation profile documents before submitting.
+                </p>
+              )}
+            </div>
+
+            <div className="organisation-form-step" hidden={step !== 1}>
+              <div className="organisation-tender-create-grid">
+                <label className="organisation-field">
+                  <span>Tender Title <span className="organisation-required-asterisk" aria-hidden="true">*</span></span>
+                  <input name="tender_title" required maxLength="300" placeholder="Enter tender title" />
+                </label>
+                <label className="organisation-field">
+                  <span>Tender Reference No. (if any)</span>
+                  <input
+                    value={displayedTenderReference}
+                    placeholder={isLoadingTenderHistory ? 'Checking the previous tender reference…' : 'Generated by the portal when saved'}
+                    readOnly
+                  />
+                  {referencePreview && (
+                    <small className="organisation-tender-reference-preview">
+                      {referencePreview.previousReference
+                        ? `Previous tender: ${referencePreview.previousReference} · `
+                        : 'No previous tender found · '}
+                      Expected next: {referencePreview.nextReference}. Final reference is confirmed when saved.
+                    </small>
+                  )}
+                  {tenderHistoryError && (
+                    <small className="organisation-tender-reference-preview is-error" role="status">
+                      {tenderHistoryError}
+                    </small>
+                  )}
+                </label>
+                <label className="organisation-field">
+                  <span>Tender Category <span className="organisation-required-asterisk" aria-hidden="true">*</span></span>
+                  <select name="work_category" required defaultValue="">
+                    <option value="" disabled>Select tender category</option>
+                    {tenderCategories.map((category) => <option key={category} value={category}>{category}</option>)}
+                  </select>
+                </label>
+                <label className="organisation-field">
+                  <span>Tender Type <span className="organisation-required-asterisk" aria-hidden="true">*</span></span>
+                  <select name="tender_type" required defaultValue="">
+                    <option value="" disabled>Select tender type</option>
+                    {tenderTypes.map((type) => <option key={type} value={type}>{type}</option>)}
+                  </select>
+                </label>
+                <fieldset className="organisation-tender-create-work-types">
+                  <legend>Type of Work:</legend>
+                  <div>
+                    {workTypes.map((type) => (
+                      <label key={type}>
+                        <input type="checkbox" name="type_of_work" value={type} />
+                        <span>{type}</span>
+                      </label>
+                    ))}
+                  </div>
+                </fieldset>
+                <label className="organisation-field organisation-field--wide">
+                  <span>Brief Scope of Work / Description <span className="organisation-required-asterisk" aria-hidden="true">*</span></span>
+                  <textarea name="description" rows="4" required placeholder="Enter the brief scope of work and description" />
+                </label>
+                <label className="organisation-field">
+                  <span>Estimated Cost (₹) <span className="organisation-required-asterisk" aria-hidden="true">*</span></span>
+                  <input name="estimated_value" type="number" min="0.01" step="0.01" required />
+                </label>
+                <label className="organisation-field">
+                  <span>EMD Amount (₹) <span className="organisation-required-asterisk" aria-hidden="true">*</span></span>
+                  <input name="emd_amount" type="number" min="0" step="0.01" required />
+                </label>
+                <label className="organisation-field">
+                  <span>Tender Document Fee (₹)</span>
+                  <input name="tender_fee" type="number" min="0" step="0.01" />
+                </label>
+                <label className="organisation-field">
+                  <span>Tender Publishing Date <span className="organisation-required-asterisk" aria-hidden="true">*</span></span>
+                  <input name="publication_date" type="datetime-local" required />
+                </label>
+                <label className="organisation-field">
+                  <span>Bid Start Date &amp; Time <span className="organisation-required-asterisk" aria-hidden="true">*</span></span>
+                  <input name="bid_submission_start" type="datetime-local" required />
+                </label>
+                <label className="organisation-field">
+                  <span>Bid End Date &amp; Time <span className="organisation-required-asterisk" aria-hidden="true">*</span></span>
+                  <input name="bid_submission_deadline" type="datetime-local" required />
+                </label>
+                <label className="organisation-field">
+                  <span>Technical Bid Opening <span className="organisation-required-asterisk" aria-hidden="true">*</span></span>
+                  <input name="technical_bid_opening" type="datetime-local" required />
+                </label>
+                <label className="organisation-field">
+                  <span>Financial Bid Opening <span className="organisation-required-asterisk" aria-hidden="true">*</span></span>
+                  <input name="financial_bid_opening" type="datetime-local" required />
+                </label>
+                <label className="organisation-field organisation-field--wide">
+                  <span>Location / Site Address <span className="organisation-required-asterisk" aria-hidden="true">*</span></span>
+                  <textarea name="site_address" rows="3" required placeholder="Enter location / site address" />
+                </label>
+              </div>
+            </div>
+
+            <div className="organisation-form-step organisation-upload-step" hidden={step !== 2}>
+              <div className="organisation-upload-layout">
+                <div>
+                  <div className="organisation-upload-table-wrap">
+                    <table className="organisation-upload-table organisation-tender-create-upload-table">
+                      <thead>
+                        <tr>
+                          <th scope="col">Sl. No.</th>
+                          <th scope="col">Document Type</th>
+                          <th scope="col">Mandatory</th>
+                          <th scope="col">Upload File (PDF only)</th>
+                          <th scope="col">Status</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {tenderDocuments.map((document, index) => (
+                          <tr
+                            key={document.id}
+                            onDragOver={(event) => event.preventDefault()}
+                            onDrop={(event) => {
+                              event.preventDefault();
+                              chooseTenderDocument(document.id, event.dataTransfer.files?.[0]);
+                            }}
+                          >
+                            <td>{index + 1}</td>
+                            <td>
+                              <strong>{document.title}</strong>
+                              {document.required && <span className="organisation-required-asterisk" aria-label="Required"> *</span>}
+                            </td>
+                            <td>
+                              <div className="organisation-document-requirement">
+                                <span className={`organisation-upload-requirement${document.required ? ' is-required' : ''}`}>
+                                  {document.required ? 'Yes' : 'No'}
+                                </span>
+                                {document.templateUrl ? (
+                                  <a
+                                    className="organisation-document-download"
+                                    href={document.templateUrl}
+                                    download={document.templateFilename}
+                                    aria-label={`Download ${document.title} template`}
+                                    title={`Download ${document.title} template`}
+                                  >
+                                    <FiDownload aria-hidden="true" /> Download
+                                  </a>
+                                ) : (
+                                  <button
+                                    type="button"
+                                    className="organisation-document-download"
+                                    disabled={!document.file}
+                                    onClick={() => downloadTenderDocument(document.file)}
+                                    aria-label={`Download selected ${document.title} file`}
+                                    title="Download selected file"
+                                  >
+                                    <FiDownload aria-hidden="true" /> Download
+                                  </button>
+                                )}
+                              </div>
+                            </td>
+                            <td>
+                              <label className="organisation-document-file-picker">
+                                <input
+                                  type="file"
+                                  accept={document.accept}
+                                  disabled={isPublishing || Boolean(document.uploadedAttachmentId)}
+                                  onChange={(event) => {
+                                    chooseTenderDocument(document.id, event.target.files?.[0]);
+                                    event.target.value = '';
+                                  }}
+                                />
+                                <span><FiUploadCloud aria-hidden="true" /> {document.file ? 'Replace' : 'Choose File / Drag & Drop'}</span>
+                              </label>
+                              {document.file && (
+                                <div className="organisation-selected-document">
+                                  <strong>{document.file.name}</strong>
+                                  <small>{formatFileSize(document.file)}</small>
+                                </div>
+                              )}
+                            </td>
+                            <td>
+                              <div className="organisation-upload-actions organisation-upload-status-actions">
+                                <button
+                                  type="button"
+                                  className="organisation-document-action"
+                                  disabled={!document.file}
+                                  onClick={() => previewTenderDocument(document.file)}
+                                  aria-label={`Preview ${document.title}`}
+                                  title="View / Preview"
+                                >
+                                  <FiEye aria-hidden="true" />
+                                </button>
+                                <button
+                                  type="button"
+                                  className="organisation-document-action is-remove"
+                                  disabled={isPublishing || Boolean(document.uploadedAttachmentId) || (!document.file && !document.additional)}
+                                  onClick={() => deleteTenderDocument(document)}
+                                  aria-label={`Delete ${document.title}`}
+                                  title="Delete"
+                                >
+                                  <FiTrash2 aria-hidden="true" />
+                                </button>
+                                {index === tenderDocuments.length - 1 && (
+                                  <button
+                                    type="button"
+                                    className="organisation-tender-create-add-document"
+                                    onClick={addSupportingDocument}
+                                  >
+                                    <FiPlus aria-hidden="true" /> Add More
+                                  </button>
+                                )}
+                              </div>
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                </div>
+                <aside className="organisation-tender-create-upload-panels">
+                  <section className="organisation-upload-guidelines">
+                    <h3>Upload Guidelines</h3>
+                    <ul>
+                      <li>Upload clear and readable documents.</li>
+                      <li>Maximum 10 MB per file.</li>
+                      <li>Mandatory documents are marked in the table.</li>
+                      <li>View, replace or delete selected files before submission.</li>
+                    </ul>
+                  </section>
+                  <section className="organisation-upload-guidelines">
+                    <h3>Supported Formats</h3>
+                    <ul>
+                      <li>PDF for all listed document types.</li>
+                      <li>Excel (.xls, .xlsx) is also allowed for BOQ / Price Schedule.</li>
+                    </ul>
+                  </section>
+                </aside>
+              </div>
+              {tenderDocuments.some((document) => document.required && !document.file && !document.uploadedAttachmentId) && (
+                <p className="organisation-upload-validation" role="status">
+                  Upload all four mandatory tender documents before continuing.
+                </p>
+              )}
+            </div>
+
+            <div className="organisation-form-step organisation-review-step" hidden={step !== 3}>
+              <div className="organisation-review-columns">
+                <section className="organisation-review-card">
+                  <header>
+                    <h3>A. Organisation Details</h3>
+                    <button type="button" className="organisation-secondary-action" onClick={() => visitStep(0)}>Edit</button>
+                  </header>
+                  <dl>
+                    <div><dt>Organisation Type</dt><dd>{organisationProfile?.organisation_type || '—'}</dd></div>
+                    <div><dt>Organisation Name</dt><dd>{organisationProfile?.organisation_name || '—'}</dd></div>
+                    <div><dt>State / City</dt><dd>{[organisationProfile?.state, organisationProfile?.district].filter(Boolean).join(' / ') || '—'}</dd></div>
+                  </dl>
+                </section>
+
+                <section className="organisation-review-card organisation-review-card--wide">
+                  <header>
+                    <h3>B. Tender Details</h3>
+                    <button type="button" className="organisation-secondary-action" onClick={() => visitStep(1)}>Edit</button>
+                  </header>
+                  <dl>
+                    <div><dt>Tender Title</dt><dd>{reviewValue('tender_title')}</dd></div>
+                    <div><dt>Tender Reference No.</dt><dd>{displayedTenderReference || 'Generated by the portal when saved'}</dd></div>
+                    <div><dt>Tender Type</dt><dd>{reviewValue('tender_type')}</dd></div>
+                    <div><dt>Type of Work</dt><dd>{reviewData?.getAll('type_of_work').join(', ') || '—'}</dd></div>
+                    <div><dt>Estimated Cost</dt><dd>{reviewValue('estimated_value') === '—' ? '—' : `₹ ${reviewValue('estimated_value')}`}</dd></div>
+                    <div><dt>EMD Amount</dt><dd>{reviewValue('emd_amount') === '—' ? '—' : `₹ ${reviewValue('emd_amount')}`}</dd></div>
+                    <div><dt>Document Fee</dt><dd>{reviewValue('tender_fee')}</dd></div>
+                    <div><dt>Publishing Date</dt><dd>{formatDateTime(reviewValue('publication_date', ''))}</dd></div>
+                    <div><dt>Bid Start Date &amp; Time</dt><dd>{formatDateTime(reviewValue('bid_submission_start', ''))}</dd></div>
+                    <div><dt>Bid End Date &amp; Time</dt><dd>{formatDateTime(reviewValue('bid_submission_deadline', ''))}</dd></div>
+                    <div><dt>Technical Bid Opening</dt><dd>{formatDateTime(reviewValue('technical_bid_opening', ''))}</dd></div>
+                    <div><dt>Financial Bid Opening</dt><dd>{formatDateTime(reviewValue('financial_bid_opening', ''))}</dd></div>
+                  </dl>
+                </section>
+
+                <section className="organisation-review-card organisation-review-card--wide">
+                  <header>
+                    <h3>C. Uploaded Documents</h3>
+                    <button type="button" className="organisation-secondary-action" onClick={() => visitStep(2)}>Edit</button>
+                  </header>
+                  <div className="organisation-upload-table-wrap">
+                    <table className="organisation-upload-table organisation-tender-create-review-table">
+                      <thead>
+                        <tr><th>Document Name</th><th>File</th><th>Size</th></tr>
+                      </thead>
+                      <tbody>
+                        {activeDocuments.map((document) => (
+                          <tr key={document.id}>
+                            <td>{document.title}</td>
+                            <td>{document.file?.name || 'Uploaded'}</td>
+                            <td>{document.file ? formatFileSize(document.file) : '—'}</td>
+                          </tr>
+                        ))}
+                        {!activeDocuments.length && <tr><td colSpan="3">No documents selected.</td></tr>}
+                      </tbody>
+                    </table>
+                  </div>
+                </section>
+
+                <section className="organisation-review-checklist organisation-review-card--wide">
+                  <h3>Submission Checklist</h3>
+                  <ul>
+                    {[
+                      ['Organisation details completed.', isStepComplete(0)],
+                      ['Tender details completed.', isStepComplete(1)],
+                      ['All mandatory documents uploaded.', isStepComplete(2)],
+                      ['Tender schedule and dates verified.', !getScheduleError(reviewData || new FormData())],
+                      ['Estimated cost, EMD and fees added.', Boolean(reviewValue('estimated_value', '') && reviewValue('emd_amount', '') && reviewValue('tender_fee', ''))],
+                      ['All information is correct.', isStepComplete(0) && isStepComplete(1) && isStepComplete(2)],
+                    ].map(([label, complete]) => (
+                      <li className={complete ? 'is-complete' : ''} key={label}>
+                        <span>{complete ? <FiCheck aria-hidden="true" /> : '!'}</span>{label}
+                      </li>
+                    ))}
+                  </ul>
+                  <label className="organisation-check-confirm organisation-review-declaration">
+                    <input type="checkbox" name="terms_confirmation" value="on" required />
+                    <span>
+                      I hereby declare that the information provided is true and correct to the best of my knowledge. I agree to the NLETA e-Tender Portal Terms &amp; Conditions.
+                    </span>
+                  </label>
+                </section>
+              </div>
+            </div>
+          </section>
+
+          <div className="organisation-form-actions">
+            <button type="button" className="organisation-secondary-action" disabled={step === 0 || isPublishing} onClick={() => visitStep(step - 1)}>
+              Back
+            </button>
+            <button type="button" className="organisation-secondary-action" disabled={!isDraftReady || !draftKey || isPublishing} onClick={saveDraft}>
+              Save as Draft
+            </button>
+            {step < steps.length - 1 ? (
+              <button type="button" className="organisation-primary-action" disabled={isPublishing || isSavingOrganisationDetails} onClick={goNext}>
+                Next <FiChevronRight aria-hidden="true" />
+              </button>
+            ) : (
+              <button
+                type="button"
+                className="organisation-primary-action"
+                disabled={isPublishing || isSavingOrganisationDetails || !organisationDocumentsComplete}
+                onClick={showPublicationOptions}
+              >
+                Submit Tender
+              </button>
+            )}
+          </div>
+        </form>
+
+        {showDocumentModal && (
+          <MandatoryDocumentsModal
+            requiredDocuments={organisationRequiredDocuments}
+            onClose={() => setShowDocumentModal(false)}
+            onUploadNow={() => {
+              setShowDocumentModal(false);
+              navigate('/organisation/profile#supporting-documents');
+            }}
+          />
+        )}
       </div>
+
       {isChoosingPublicationPath && (
         <section className="organisation-publication-choice" aria-labelledby="publication-choice-title">
           {isConsultancyDetails ? (
@@ -1450,11 +1425,7 @@ export default function CreateNewTenderPage() {
                     <li>Quality observations and reporting</li>
                     <li>Handover and commissioning documentation support</li>
                   </ul>
-                  <button
-                    type="button"
-                    className="organisation-secondary-action"
-                    onClick={() => setIsConsultancyDetails(true)}
-                  >
+                  <button type="button" className="organisation-secondary-action" onClick={() => setIsConsultancyDetails(true)}>
                     Choose Consultancy
                   </button>
                 </article>
