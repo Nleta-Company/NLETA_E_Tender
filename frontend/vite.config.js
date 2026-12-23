@@ -4,9 +4,45 @@ import { fileURLToPath } from 'node:url';
 
 const envDir = fileURLToPath(new URL('../', import.meta.url));
 
+function getUrlDetails(value) {
+  if (!value) {
+    return { origin: null, pathname: null };
+  }
+
+  try {
+    const url = new URL(value);
+    return { origin: url.origin, pathname: url.pathname };
+  } catch {
+    return { origin: null, pathname: null };
+  }
+}
+
 export default defineConfig(({ command, mode }) => {
   const modeEnv = loadEnv(mode, envDir, 'VITE_');
-  const apiBaseUrl = process.env.VITE_API_BASE_URL || modeEnv.VITE_API_BASE_URL;
+  const apiBaseUrlFromProcess = process.env.VITE_API_BASE_URL;
+  const frontendUrlFromProcess = process.env.VITE_FRONTEND_URL;
+  const apiBaseUrl = apiBaseUrlFromProcess || modeEnv.VITE_API_BASE_URL;
+  const frontendUrl = frontendUrlFromProcess || modeEnv.VITE_FRONTEND_URL;
+  const apiBaseUrlSource = apiBaseUrlFromProcess
+    ? 'process.env'
+    : modeEnv.VITE_API_BASE_URL !== undefined ? 'loadEnv' : 'unset';
+  const frontendUrlSource = frontendUrlFromProcess
+    ? 'process.env'
+    : modeEnv.VITE_FRONTEND_URL !== undefined ? 'loadEnv' : 'unset';
+
+  if (command === 'build') {
+    const apiDetails = getUrlDetails(apiBaseUrl);
+    const frontendDetails = getUrlDetails(frontendUrl);
+
+    console.info('[vite-env-diagnostic]', JSON.stringify({
+      VITE_API_BASE_URL: { source: apiBaseUrlSource, ...apiDetails },
+      VITE_FRONTEND_URL: { source: frontendUrlSource, ...frontendDetails },
+      originsMatch: apiDetails.origin === null || frontendDetails.origin === null
+        ? null
+        : apiDetails.origin === frontendDetails.origin,
+    }));
+  }
+
   if (command === 'build' && !apiBaseUrl) {
     throw new Error('Set VITE_API_BASE_URL to the frontend origin before creating a production build.');
   }
@@ -26,7 +62,6 @@ export default defineConfig(({ command, mode }) => {
     if (['localhost', '127.0.0.1', '::1'].includes(apiUrl.hostname)) {
       throw new Error('Production builds cannot target localhost; use the frontend origin and Vercel API proxy.');
     }
-    const frontendUrl = process.env.VITE_FRONTEND_URL || modeEnv.VITE_FRONTEND_URL;
     if (frontendUrl) {
       let frontendOrigin;
       try {

@@ -3,8 +3,16 @@
 This is the project-wide engineering change log. Backend authentication and database work is documented in detail below; append an entry here for every future code, configuration, migration, or dependency change, including small fixes.
 
 **Timezone:** Asia/Kolkata (IST, UTC+05:30).  
-**Last updated:** 2026-12-22.
+**Last updated:** 2026-12-23.
 **Security:** Never add passwords, OTP values, SMTP credentials, database URLs, secret keys, or personal account data to this log.
+
+### 2026-12-23 — Remove Notices from primary navigation
+
+- Removed the separate Notices item from the primary navigation in English and Hindi. Notices remain available in the Results page and other existing links to that section are unchanged.
+
+### 2026-12-23 — Add temporary Vite environment diagnostics
+
+- Added production-build-only diagnostics in `frontend/vite.config.js` showing whether `VITE_API_BASE_URL` and `VITE_FRONTEND_URL` came from `process.env` or `loadEnv`, their parsed origins and pathnames, and whether their origins match. The log does not include full variable values or unrelated environment variables; URL validation and build behavior remain unchanged.
 
 ### 2026-12-22 — Replace repeated category images and clarify notices
 

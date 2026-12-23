@@ -27,7 +27,6 @@ const headerText = {
     tenders: 'Tenders',
     howItWorks: 'How It Works',
     results: 'Results',
-    notices: 'Notices',
     about: 'About Us',
     help: 'Help',
     search: 'Search tenders',
@@ -50,7 +49,6 @@ const headerText = {
     tenders: 'निविदाएँ',
     howItWorks: 'कैसे काम करता है',
     results: 'परिणाम',
-    notices: 'सूचनाएँ',
     about: 'हमारे बारे में',
     help: 'सहायता',
     search: 'निविदाएँ खोजें',
@@ -184,7 +182,6 @@ export default function Header() {
             <Link className={pathname === '/categories' ? 'nav-item active' : 'nav-item'} to="/categories" onClick={() => setOpen(false)}>{text.tenders} <img className="down-arrow" src="/angle-arrow-down.png" alt="" aria-hidden="true" /></Link>
             <Link className={pathname === '/how-it-works' ? 'nav-item active' : 'nav-item'} to="/how-it-works" onClick={() => setOpen(false)}>{text.howItWorks}</Link>
             <Link className={pathname === '/results' ? 'nav-item active' : 'nav-item'} to="/results" onClick={() => setOpen(false)}>{text.results}</Link>
-            <Link className="nav-item" to="/results#latest-notices" onClick={() => setOpen(false)}>{text.notices}</Link>
             <Link className={pathname === '/about' ? 'nav-item active' : 'nav-item'} to="/about" onClick={() => setOpen(false)}>{text.about}</Link>
             <Link className={pathname === '/help' ? 'nav-item active' : 'nav-item'} to="/help#help-faqs" onClick={() => setOpen(false)}>{text.help} <img className="down-arrow" src="/angle-arrow-down.png" alt="" aria-hidden="true" /></Link>
           </nav>
