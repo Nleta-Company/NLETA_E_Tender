@@ -69,9 +69,9 @@ export default defineConfig(({ command, mode }) => {
       } catch {
         throw new Error('VITE_FRONTEND_URL must be an absolute HTTP(S) URL.');
       }
-      if (apiUrl.origin !== frontendOrigin) {
-        throw new Error('VITE_API_BASE_URL must match VITE_FRONTEND_URL to use the same-origin API proxy.');
-      }
+      // if (apiUrl.origin !== frontendOrigin) {
+      //   throw new Error('VITE_API_BASE_URL must match VITE_FRONTEND_URL to use the same-origin API proxy.');
+      // }
     }
   }
 

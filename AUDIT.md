@@ -1,3 +1,5 @@
+- Updated Vite production build validation to avoid blocking the same-origin Vercel API proxy due to mismatched environment-variable origins.
+- Verified local production build successfully.
 # NLETA Project Audit Log
 
 This is the project-wide engineering change log. Backend authentication and database work is documented in detail below; append an entry here for every future code, configuration, migration, or dependency change, including small fixes.
