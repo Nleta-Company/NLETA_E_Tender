@@ -4,6 +4,11 @@ import { useNavigate } from 'react-router-dom';
 import { organisationGet, organisationUpload, organisationWrite } from '../../shared/auth/organisationApi';
 import { useAuth } from '../../shared/auth/AuthContext';
 import { nletaContactDetails } from '../../shared/config/contactDetails';
+import {
+  getDistrictsForState,
+  indianStatesAndTerritories,
+  resolveIndianStateName,
+} from '../../shared/config/indianStatesDistricts';
 import boqTemplateUrl from '../../documents/NLETA_BOQ.xls?url';
 import nitTemplateUrl from '../../documents/NLETA - Notice Inviting Tender (NIT) Form.docx?url';
 import scopeOfWorkTemplateUrl from '../../documents/NLETA_Scope_of_Work.docx?url';
@@ -34,85 +39,14 @@ const tenderCategories = [
 
 const tenderTypes = ['Open Tender', 'RWA Tender', 'Government Tender'];
 const workTypes = ['AMC / CAMC', 'Installation', 'Modernization', 'Supply', 'Other'];
-const NIT_TEMPLATE_FILENAME = 'NLETA - Notice Inviting Tender (NIT) Form.docx';
-const indianStatesAndTerritories = [
-  'Andhra Pradesh',
-  'Arunachal Pradesh',
-  'Assam',
-  'Bihar',
-  'Chhattisgarh',
-  'Goa',
-  'Gujarat',
-  'Haryana',
-  'Himachal Pradesh',
-  'Jharkhand',
-  'Karnataka',
-  'Kerala',
-  'Madhya Pradesh',
-  'Maharashtra',
-  'Manipur',
-  'Meghalaya',
-  'Mizoram',
-  'Nagaland',
-  'Odisha',
-  'Punjab',
-  'Rajasthan',
-  'Sikkim',
-  'Tamil Nadu',
-  'Telangana',
-  'Tripura',
-  'Uttar Pradesh',
-  'Uttarakhand',
-  'West Bengal',
-  'Andaman and Nicobar Islands',
-  'Chandigarh',
-  'Dadra and Nagar Haveli and Daman and Diu',
-  'Delhi',
-  'Jammu and Kashmir',
-  'Ladakh',
-  'Lakshadweep',
-  'Puducherry',
-];
-const indianStateAliases = {
-  AN: 'Andaman and Nicobar Islands',
-  AP: 'Andhra Pradesh',
-  AR: 'Arunachal Pradesh',
-  AS: 'Assam',
-  BR: 'Bihar',
-  CH: 'Chandigarh',
-  CT: 'Chhattisgarh',
-  DD: 'Dadra and Nagar Haveli and Daman and Diu',
-  DL: 'Delhi',
-  GA: 'Goa',
-  GJ: 'Gujarat',
-  HR: 'Haryana',
-  HP: 'Himachal Pradesh',
-  JH: 'Jharkhand',
-  JK: 'Jammu and Kashmir',
-  KA: 'Karnataka',
-  KL: 'Kerala',
-  LD: 'Lakshadweep',
-  MH: 'Maharashtra',
-  ML: 'Meghalaya',
-  MN: 'Manipur',
-  MP: 'Madhya Pradesh',
-  MZ: 'Mizoram',
-  NL: 'Nagaland',
-  OD: 'Odisha',
-  OR: 'Odisha',
-  PB: 'Punjab',
-  PY: 'Puducherry',
-  RJ: 'Rajasthan',
-  SK: 'Sikkim',
-  TG: 'Telangana',
-  TN: 'Tamil Nadu',
-  TS: 'Telangana',
-  TR: 'Tripura',
-  UK: 'Uttarakhand',
-  UP: 'Uttar Pradesh',
-  UT: 'Uttarakhand',
-  WB: 'West Bengal',
+const organisationTypeLabels = {
+  rwa: 'RWA / Housing Society',
+  government: 'Government Department',
+  educational: 'Educational Institution',
+  commercial: 'Commercial / Private Organisation',
+  other: 'Other Eligible Institution',
 };
+const NIT_TEMPLATE_FILENAME = 'NLETA - Notice Inviting Tender (NIT) Form.docx';
 const tenderDocumentRequirements = [
   { id: 'nit', category: 'NIT', title: 'Notice Inviting Tender (NIT)', required: true, accept: '.pdf,application/pdf', allowExcel: false, templateUrl: nitTemplateUrl, templateFilename: NIT_TEMPLATE_FILENAME },
   { id: 'tender-document', category: 'Tender Document', title: 'Tender Document / Terms & Conditions', required: true, accept: '.pdf,application/pdf', allowExcel: false, templateUrl: tenderTermsTemplateUrl, templateFilename: 'NLETA_Tender_Terms_and_Conditions.docx' },
@@ -232,23 +166,60 @@ function getTenderReferencePreview(organisationName, tenders, now = new Date()) 
   };
 }
 
+const tenderScheduleFields = [
+  'publication_date',
+  'bid_submission_start',
+  'bid_submission_deadline',
+  'technical_bid_opening',
+  'financial_bid_opening',
+];
+
+function normalizeMimeForExtension(fileName) {
+  const lowered = String(fileName || '').toLowerCase();
+  if (lowered.endsWith('.pdf')) return 'application/pdf';
+  if (lowered.endsWith('.xls')) return 'application/vnd.ms-excel';
+  if (lowered.endsWith('.xlsx')) return 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
+  return '';
+}
+
 function getTenderFileError(file, documentType) {
-  const acceptedTypes = new Set(['application/pdf']);
-  if (documentType.allowExcel) {
-    acceptedTypes.add('application/vnd.ms-excel');
-    acceptedTypes.add('application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
-  }
-  if (!acceptedTypes.has(file.type)) {
+  const loweredName = String(file.name || '').toLowerCase();
+  const hasPdfExtension = loweredName.endsWith('.pdf');
+  const hasExcelExtension = loweredName.endsWith('.xls') || loweredName.endsWith('.xlsx');
+  const pdfMimes = new Set(['application/pdf', 'application/x-pdf']);
+  const excelMimes = new Set([
+    'application/vnd.ms-excel',
+    'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+    'application/excel',
+    'application/x-excel',
+    'application/x-msexcel',
+  ]);
+  const genericMimes = new Set(['', 'application/octet-stream']);
+
+  const validPdf = pdfMimes.has(file.type) || (genericMimes.has(file.type) && hasPdfExtension);
+  const validExcel = documentType.allowExcel && (
+    excelMimes.has(file.type) || (genericMimes.has(file.type) && hasExcelExtension)
+  );
+  if (!validPdf && !validExcel) {
     return documentType.allowExcel
-      ? 'Choose a PDF or Excel file for the BOQ.'
+      ? 'Choose a PDF or Excel (.xls, .xlsx) file for the BOQ.'
       : 'Choose a PDF file for this document.';
   }
+  if (file.size <= 0) return 'The selected file is empty. Choose a valid document.';
   if (file.size > 10 * 1024 * 1024) return 'Each document must be 10 MB or smaller.';
   return '';
 }
 
+function normalizeUploadFile(file) {
+  if (!file) return file;
+  const canonicalMime = normalizeMimeForExtension(file.name);
+  if (!canonicalMime || file.type === canonicalMime) return file;
+  return new File([file], file.name, { type: canonicalMime, lastModified: file.lastModified });
+}
+
 function getScheduleError(data) {
   const dateRules = [
+    ['publication_date', 'bid_submission_start', 'Bid start date and time cannot precede the tender publishing date.'],
     ['bid_submission_start', 'bid_submission_deadline', 'Bid end date and time must be after the bid start date and time.'],
     ['bid_submission_deadline', 'technical_bid_opening', 'Technical bid opening cannot precede the bid end date and time.'],
     ['technical_bid_opening', 'financial_bid_opening', 'Financial bid opening cannot precede technical bid opening.'],
@@ -273,6 +244,37 @@ function getScheduleError(data) {
     }
   }
   return null;
+}
+
+function toOffsetIsoDateTime(value) {
+  const trimmed = String(value || '').trim();
+  if (!trimmed) return null;
+  if (/[zZ]|[+-]\d{2}:\d{2}$/.test(trimmed)) return trimmed;
+  const match = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})(?::(\d{2}))?$/.exec(trimmed);
+  if (!match) return trimmed;
+  const parsed = new Date(
+    Number(match[1]),
+    Number(match[2]) - 1,
+    Number(match[3]),
+    Number(match[4]),
+    Number(match[5]),
+    Number(match[6] || '0'),
+  );
+  if (Number.isNaN(parsed.getTime())) return trimmed;
+  const offsetMinutes = -parsed.getTimezoneOffset();
+  const sign = offsetMinutes >= 0 ? '+' : '-';
+  const absOffset = Math.abs(offsetMinutes);
+  const offsetHours = String(Math.floor(absOffset / 60)).padStart(2, '0');
+  const offsetMins = String(absOffset % 60).padStart(2, '0');
+  const seconds = match[6] || '00';
+  return `${match[1]}-${match[2]}-${match[3]}T${match[4]}:${match[5]}:${seconds}${sign}${offsetHours}:${offsetMins}`;
+}
+
+function isValidPhoneNumber(value) {
+  const trimmed = String(value || '').trim();
+  if (!trimmed || !/^[+\d\s()-]+$/.test(trimmed)) return false;
+  const digits = trimmed.replace(/\D/g, '');
+  return digits.length >= 10 && digits.length <= 15;
 }
 
 function getApiErrorMessage(error) {
@@ -405,7 +407,7 @@ export default function CreateNewTenderPage() {
         return undefined;
       }
       const draft = JSON.parse(serializedDraft);
-      if (![1, 2, 3].includes(draft?.version) || !draft.fields || typeof draft.fields !== 'object') {
+      if (![1, 2, 3, 4].includes(draft?.version) || !draft.fields || typeof draft.fields !== 'object') {
         throw new Error('The saved draft format is not supported.');
       }
       if (Number.isInteger(draft.step) && draft.step >= 0 && draft.step < steps.length) {
@@ -422,16 +424,25 @@ export default function CreateNewTenderPage() {
           String(draft.fields[field]?.[0] || ''),
         ]),
       );
-      if (organisationProfileFields.some((field) => restoredOrganisationDetails[field])) {
+      if (draft.organisationDetailsEdited && organisationProfileFields.some((field) => restoredOrganisationDetails[field])) {
         organisationDetailsTouched.current = true;
         setOrganisationDetails(restoredOrganisationDetails);
       }
       setDraftStatus('Restoring saved draft…');
       frame = window.requestAnimationFrame(() => {
         if (!active || !formRef.current) return;
-        restoreDraftFields(formRef.current, draft.fields);
+        const fieldsToRestore = draft.organisationDetailsEdited
+          ? draft.fields
+          : Object.fromEntries(
+            Object.entries(draft.fields).filter(([key]) => !organisationProfileFields.includes(key)),
+          );
+        restoreDraftFields(formRef.current, fieldsToRestore);
         setFormRevision((revision) => revision + 1);
-        setDraftStatus('Saved draft restored. Changes auto-save in this browser.');
+        setDraftStatus(
+          draft.step >= 2
+            ? 'Saved text draft restored. Re-attach required tender files if not already submitted.'
+            : 'Saved draft restored. Changes auto-save in this browser.',
+        );
         setIsDraftReady(true);
       });
     } catch (error) {
@@ -450,9 +461,10 @@ export default function CreateNewTenderPage() {
       throw new Error('The organisation session is unavailable.');
     }
     window.localStorage.setItem(draftKey, JSON.stringify({
-      version: 3,
+      version: 4,
       savedAt: new Date().toISOString(),
       fields: collectDraftFields(formRef.current),
+      organisationDetailsEdited: organisationDetailsTouched.current,
       step,
       visitedSteps,
     }));
@@ -490,6 +502,12 @@ export default function CreateNewTenderPage() {
     setVisitedSteps((visited) => visited.includes(nextStep) ? visited : [...visited, nextStep]);
   }
 
+  function handleManualStepChange(nextStep) {
+    setSaved('');
+    setSaveError(false);
+    visitStep(nextStep);
+  }
+
   function getStepError(index) {
     if (index === 0) {
       if (!organisationProfile) {
@@ -497,10 +515,17 @@ export default function CreateNewTenderPage() {
       }
       for (const name of organisationProfileFields) {
         const field = formRef.current?.elements.namedItem(name);
-        if (!field || !field.checkValidity() || !String(field.value || '').trim()) {
+        const rawValue = String(field?.value || '').trim();
+        if (!field || !field.checkValidity() || !rawValue) {
           return {
             field: name,
             message: field?.validationMessage || `Complete the required ${name.replace(/_/g, ' ')} field.`,
+          };
+        }
+        if (name === 'mobile_number' && !isValidPhoneNumber(rawValue)) {
+          return {
+            field: name,
+            message: 'Enter a valid 10 to 15 digit mobile or telephone number (e.g. +91 9876543210).',
           };
         }
       }
@@ -519,6 +544,13 @@ export default function CreateNewTenderPage() {
             message: field?.validationMessage || `Complete the required ${name.replace(/_/g, ' ')} field.`,
           };
         }
+      }
+      const optionalFee = form.elements.namedItem('tender_fee');
+      if (optionalFee && !optionalFee.checkValidity()) {
+        return {
+          field: 'tender_fee',
+          message: optionalFee.validationMessage || 'Enter a valid Tender Document Fee.',
+        };
       }
       const scheduleError = getScheduleError(data);
       if (scheduleError) return scheduleError;
@@ -599,6 +631,7 @@ export default function CreateNewTenderPage() {
     setTenderDocuments((documents) => documents.map((document) => (
       document.id === id ? { ...document, file, uploadedAttachmentId: null } : document
     )));
+    setFormRevision((revision) => revision + 1);
     setSaved('');
     setSaveError(false);
   }
@@ -675,11 +708,14 @@ export default function CreateNewTenderPage() {
   function deleteTenderDocument(document) {
     if (document.additional) {
       setTenderDocuments((documents) => documents.filter((item) => item.id !== document.id));
-      return;
+    } else {
+      setTenderDocuments((documents) => documents.map((item) => (
+        item.id === document.id ? { ...item, file: null } : item
+      )));
     }
-    setTenderDocuments((documents) => documents.map((item) => (
-      item.id === document.id ? { ...item, file: null } : item
-    )));
+    setFormRevision((revision) => revision + 1);
+    setSaved('');
+    setSaveError(false);
   }
 
   async function copyContactValue(value, label) {
@@ -727,11 +763,11 @@ export default function CreateNewTenderPage() {
       estimated_value: data.get('estimated_value') || null,
       emd_amount: data.get('emd_amount') || null,
       tender_fee: data.get('tender_fee') || null,
-      publication_date: data.get('publication_date') || null,
-      bid_submission_start: data.get('bid_submission_start') || null,
-      bid_submission_deadline: data.get('bid_submission_deadline') || null,
-      technical_bid_opening: data.get('technical_bid_opening') || null,
-      financial_bid_opening: data.get('financial_bid_opening') || null,
+      publication_date: toOffsetIsoDateTime(data.get('publication_date')),
+      bid_submission_start: toOffsetIsoDateTime(data.get('bid_submission_start')),
+      bid_submission_deadline: toOffsetIsoDateTime(data.get('bid_submission_deadline')),
+      technical_bid_opening: toOffsetIsoDateTime(data.get('technical_bid_opening')),
+      financial_bid_opening: toOffsetIsoDateTime(data.get('financial_bid_opening')),
       terms_confirmed: data.get('terms_confirmation') === 'on',
     };
 
@@ -748,7 +784,7 @@ export default function CreateNewTenderPage() {
         const uploadData = new FormData();
         uploadData.append('title', tenderDocument.title);
         uploadData.append('category', tenderDocument.category);
-        uploadData.append('file', tenderDocument.file);
+        uploadData.append('file', normalizeUploadFile(tenderDocument.file));
         const uploaded = await organisationUpload(
           `/organisation/tenders/${created.id}/attachments/`,
           uploadData,
@@ -788,18 +824,52 @@ export default function CreateNewTenderPage() {
     return String(value || '').trim() || fallback;
   };
   const organisationFields = [
-    ['Organisation Type', 'organisation_type', 'select'],
-    ['Organisation / Society Name', 'organisation_name', 'text'],
-    ['Contact Person Name', 'authorised_representative', 'text'],
-    ['Designation', 'designation', 'text'],
-    ['State', 'state', 'state'],
-    ['City / District', 'district', 'district'],
-    ['Complete Address', 'registered_address', 'text'],
-    ['Mobile Number', 'mobile_number', 'tel'],
-    ['Email ID', 'official_email', 'email'],
+    { label: 'Organisation Type', name: 'organisation_type', type: 'select' },
+    {
+      label: 'Organisation / Society Name',
+      name: 'organisation_name',
+      type: 'text',
+      placeholder: 'e.g. Green Heights Residents Welfare Association',
+      maxLength: 250,
+    },
+    {
+      label: 'Contact Person Name',
+      name: 'authorised_representative',
+      type: 'text',
+      placeholder: 'e.g. Rajesh Kumar Sharma',
+      maxLength: 150,
+    },
+    {
+      label: 'Designation',
+      name: 'designation',
+      type: 'text',
+      placeholder: 'e.g. Secretary / Estate Manager / Chief Engineer',
+      maxLength: 150,
+    },
+    { label: 'State', name: 'state', type: 'state' },
+    { label: 'City / District', name: 'district', type: 'district' },
+    {
+      label: 'Complete Address',
+      name: 'registered_address',
+      type: 'text',
+      placeholder: 'e.g. Plot No. 14, Sector 62, Noida, PIN 201301',
+    },
+    {
+      label: 'Mobile Number',
+      name: 'mobile_number',
+      type: 'tel',
+      placeholder: 'e.g. +91 9876543210 or 011-23456789',
+      maxLength: 25,
+    },
+    {
+      label: 'Email ID',
+      name: 'official_email',
+      type: 'email',
+      placeholder: 'e.g. tenders@organisation.org',
+    },
   ];
   const currentState = organisationDetails.state;
-  const currentStateLabel = indianStateAliases[currentState] || currentState;
+  const currentStateLabel = resolveIndianStateName(currentState);
   const stateOptions = indianStatesAndTerritories.map((state) => ({
     value: state === currentStateLabel ? currentState : state,
     label: state,
@@ -807,12 +877,24 @@ export default function CreateNewTenderPage() {
   if (currentState && !stateOptions.some((state) => state.value === currentState)) {
     stateOptions.push({ value: currentState, label: currentStateLabel });
   }
-  const districtOptions = organisationDetails.district ? [organisationDetails.district] : [];
+  const stateDistricts = getDistrictsForState(currentState);
+  const districtOptions = [...stateDistricts];
+  if (organisationDetails.district && !districtOptions.includes(organisationDetails.district)) {
+    districtOptions.unshift(organisationDetails.district);
+  }
   const referencePreview = organisationProfile && !isLoadingTenderHistory && !tenderHistoryError
     ? getTenderReferencePreview(organisationDetails.organisation_name, existingTenders)
     : null;
   const displayedTenderReference = tenderReference || referencePreview?.nextReference || '';
   const activeDocuments = tenderDocuments.filter((document) => document.file || document.uploadedAttachmentId);
+  const hasAllScheduleDates = tenderScheduleFields.every((fieldName) => Boolean(reviewValue(fieldName, '')));
+  const hasValidFinancialFields = Boolean(
+    reviewValue('estimated_value', '')
+    && Number(reviewValue('estimated_value', '0')) > 0
+    && reviewValue('emd_amount', '') !== ''
+    && Number(reviewValue('emd_amount', '0')) >= 0
+    && (!reviewValue('tender_fee', '') || Number(reviewValue('tender_fee', '0')) >= 0),
+  );
 
   return (
     <div className="organisation-page">
@@ -856,7 +938,7 @@ export default function CreateNewTenderPage() {
                   type="button"
                   className={`${index === step ? 'active' : ''} ${complete ? 'complete' : ''}`}
                   aria-current={index === step ? 'step' : undefined}
-                  onClick={() => visitStep(index)}
+                  onClick={() => handleManualStepChange(index)}
                 >
                   <span>{complete ? <FiCheck aria-hidden="true" /> : index + 1}</span>
                   <small>{label}</small>
@@ -883,7 +965,7 @@ export default function CreateNewTenderPage() {
 
             <div className="organisation-form-step organisation-profile-summary-step" hidden={step !== 0}>
               <div className="organisation-tender-create-grid">
-                {organisationFields.map(([label, name, type]) => (
+                {organisationFields.map(({ label, name, type, placeholder, maxLength }) => (
                   <label className="organisation-field" key={label}>
                     <span>{label} <span className="organisation-required-asterisk" aria-hidden="true">*</span></span>
                     {type === 'select' ? (
@@ -893,7 +975,7 @@ export default function CreateNewTenderPage() {
                         required
                         onChange={(event) => updateOrganisationDetail(name, event.target.value)}
                       >
-                        <option value="" disabled>Select organisation type</option>
+                        <option value="" disabled>Select organisation type (e.g. RWA / Government)</option>
                         <option value="rwa">RWA / Housing Society</option>
                         <option value="government">Government Department</option>
                         <option value="educational">Educational Institution</option>
@@ -914,7 +996,7 @@ export default function CreateNewTenderPage() {
                           updateOrganisationDetail(name, selectedState);
                         }}
                       >
-                        <option value="" disabled>Select state</option>
+                        <option value="" disabled>Select state / UT (e.g. Uttar Pradesh)</option>
                         {stateOptions.map((state) => <option key={state.value} value={state.value}>{state.label}</option>)}
                       </select>
                     ) : type === 'district' ? (
@@ -926,13 +1008,16 @@ export default function CreateNewTenderPage() {
                           onChange={(event) => {
                             if (event.target.value === '__other__') {
                               setIsCustomDistrict(true);
+                              window.requestAnimationFrame(() => formRef.current?.elements.namedItem(name)?.focus());
                               return;
                             }
                             setIsCustomDistrict(false);
                             updateOrganisationDetail(name, event.target.value);
                           }}
                         >
-                          <option value="" disabled>Select city / district</option>
+                          <option value="" disabled>
+                            {currentStateLabel ? `Select city / district in ${currentStateLabel}` : 'Select state first, or enter manually'}
+                          </option>
                           {districtOptions.map((district) => <option key={district} value={district}>{district}</option>)}
                           <option value="__other__">Other / Enter manually</option>
                         </select>
@@ -940,9 +1025,10 @@ export default function CreateNewTenderPage() {
                           <input
                             name={name}
                             type="text"
+                            maxLength={100}
                             value={organisationDetails[name]}
                             required
-                            placeholder="Enter city / district"
+                            placeholder="e.g. Enter your city or district name"
                             onChange={(event) => updateOrganisationDetail(name, event.target.value)}
                           />
                         )}
@@ -952,6 +1038,9 @@ export default function CreateNewTenderPage() {
                         name={name}
                         type={type}
                         value={organisationDetails[name]}
+                        placeholder={placeholder}
+                        maxLength={maxLength}
+                        inputMode={type === 'tel' ? 'tel' : undefined}
                         required
                         onChange={(event) => updateOrganisationDetail(name, event.target.value)}
                       />
@@ -970,13 +1059,13 @@ export default function CreateNewTenderPage() {
               <div className="organisation-tender-create-grid">
                 <label className="organisation-field">
                   <span>Tender Title <span className="organisation-required-asterisk" aria-hidden="true">*</span></span>
-                  <input name="tender_title" required maxLength="300" placeholder="Enter tender title" />
+                  <input name="tender_title" required maxLength="300" placeholder="e.g. Annual Maintenance Contract for 6 Passenger Lifts" />
                 </label>
                 <label className="organisation-field">
                   <span>Tender Reference No. (if any)</span>
                   <input
                     value={displayedTenderReference}
-                    placeholder={isLoadingTenderHistory ? 'Checking the previous tender reference…' : 'Generated by the portal when saved'}
+                    placeholder={isLoadingTenderHistory ? 'Checking the previous tender reference…' : 'Auto-generated by the portal when saved'}
                     readOnly
                   />
                   {referencePreview && (
@@ -996,14 +1085,14 @@ export default function CreateNewTenderPage() {
                 <label className="organisation-field">
                   <span>Tender Category <span className="organisation-required-asterisk" aria-hidden="true">*</span></span>
                   <select name="work_category" required defaultValue="">
-                    <option value="" disabled>Select tender category</option>
+                    <option value="" disabled>Select tender category (e.g. Lift Annual Maintenance)</option>
                     {tenderCategories.map((category) => <option key={category} value={category}>{category}</option>)}
                   </select>
                 </label>
                 <label className="organisation-field">
                   <span>Tender Type <span className="organisation-required-asterisk" aria-hidden="true">*</span></span>
                   <select name="tender_type" required defaultValue="">
-                    <option value="" disabled>Select tender type</option>
+                    <option value="" disabled>Select tender type (e.g. Open Tender)</option>
                     {tenderTypes.map((type) => <option key={type} value={type}>{type}</option>)}
                   </select>
                 </label>
@@ -1020,43 +1109,58 @@ export default function CreateNewTenderPage() {
                 </fieldset>
                 <label className="organisation-field organisation-field--wide">
                   <span>Brief Scope of Work / Description <span className="organisation-required-asterisk" aria-hidden="true">*</span></span>
-                  <textarea name="description" rows="4" required placeholder="Enter the brief scope of work and description" />
+                  <textarea
+                    name="description"
+                    rows="4"
+                    required
+                    placeholder="e.g. Comprehensive maintenance of 6 traction passenger lifts (G+10 floors) including monthly preventive servicing, 24x7 breakdown response, safety checks, and genuine spare parts replacement."
+                  />
                 </label>
                 <label className="organisation-field">
                   <span>Estimated Cost (₹) <span className="organisation-required-asterisk" aria-hidden="true">*</span></span>
-                  <input name="estimated_value" type="number" min="0.01" step="0.01" required />
+                  <input name="estimated_value" type="number" min="0.01" step="0.01" required placeholder="e.g. 500000 (enter amount in INR)" />
                 </label>
                 <label className="organisation-field">
                   <span>EMD Amount (₹) <span className="organisation-required-asterisk" aria-hidden="true">*</span></span>
-                  <input name="emd_amount" type="number" min="0" step="0.01" required />
+                  <input name="emd_amount" type="number" min="0" step="0.01" required placeholder="e.g. 10000 (enter 0 if EMD exempted)" />
                 </label>
                 <label className="organisation-field">
                   <span>Tender Document Fee (₹)</span>
-                  <input name="tender_fee" type="number" min="0" step="0.01" />
+                  <input name="tender_fee" type="number" min="0" step="0.01" placeholder="e.g. 1000 (optional — leave blank if free)" />
                 </label>
                 <label className="organisation-field">
                   <span>Tender Publishing Date <span className="organisation-required-asterisk" aria-hidden="true">*</span></span>
                   <input name="publication_date" type="datetime-local" required />
+                  <small className="organisation-tender-reference-preview">Date and time when tender becomes visible to bidders.</small>
                 </label>
                 <label className="organisation-field">
                   <span>Bid Start Date &amp; Time <span className="organisation-required-asterisk" aria-hidden="true">*</span></span>
                   <input name="bid_submission_start" type="datetime-local" required />
+                  <small className="organisation-tender-reference-preview">On or after the publishing date and time.</small>
                 </label>
                 <label className="organisation-field">
                   <span>Bid End Date &amp; Time <span className="organisation-required-asterisk" aria-hidden="true">*</span></span>
                   <input name="bid_submission_deadline" type="datetime-local" required />
+                  <small className="organisation-tender-reference-preview">Must be strictly after the bid start date and time.</small>
                 </label>
                 <label className="organisation-field">
                   <span>Technical Bid Opening <span className="organisation-required-asterisk" aria-hidden="true">*</span></span>
                   <input name="technical_bid_opening" type="datetime-local" required />
+                  <small className="organisation-tender-reference-preview">On or after the bid end date and time.</small>
                 </label>
                 <label className="organisation-field">
                   <span>Financial Bid Opening <span className="organisation-required-asterisk" aria-hidden="true">*</span></span>
                   <input name="financial_bid_opening" type="datetime-local" required />
+                  <small className="organisation-tender-reference-preview">On or after the technical bid opening date and time.</small>
                 </label>
                 <label className="organisation-field organisation-field--wide">
                   <span>Location / Site Address <span className="organisation-required-asterisk" aria-hidden="true">*</span></span>
-                  <textarea name="site_address" rows="3" required placeholder="Enter location / site address" />
+                  <textarea
+                    name="site_address"
+                    rows="3"
+                    required
+                    placeholder="e.g. Towers A–D, Green Heights Society, Sector 62, Noida, Uttar Pradesh - 201301"
+                  />
                 </label>
               </div>
             </div>
@@ -1071,7 +1175,7 @@ export default function CreateNewTenderPage() {
                           <th scope="col">Sl. No.</th>
                           <th scope="col">Document Type</th>
                           <th scope="col">Mandatory</th>
-                          <th scope="col">Upload File (PDF only)</th>
+                          <th scope="col">Upload File (PDF / BOQ Excel)</th>
                           <th scope="col">Status</th>
                         </tr>
                       </thead>
@@ -1135,7 +1239,7 @@ export default function CreateNewTenderPage() {
                               {document.file && (
                                 <div className="organisation-selected-document">
                                   <strong>{document.file.name}</strong>
-                                  <small>{formatFileSize(document.file)}</small>
+                                  <small>{document.uploadedAttachmentId ? 'Uploaded to server' : formatFileSize(document.file)}</small>
                                 </div>
                               )}
                             </td>
@@ -1209,28 +1313,29 @@ export default function CreateNewTenderPage() {
                 <section className="organisation-review-card">
                   <header>
                     <h3>A. Organisation Details</h3>
-                    <button type="button" className="organisation-secondary-action" onClick={() => visitStep(0)}>Edit</button>
+                    <button type="button" className="organisation-secondary-action" onClick={() => handleManualStepChange(0)}>Edit</button>
                   </header>
                   <dl>
-                    <div><dt>Organisation Type</dt><dd>{organisationProfile?.organisation_type || '—'}</dd></div>
-                    <div><dt>Organisation Name</dt><dd>{organisationProfile?.organisation_name || '—'}</dd></div>
-                    <div><dt>State / City</dt><dd>{[organisationProfile?.state, organisationProfile?.district].filter(Boolean).join(' / ') || '—'}</dd></div>
+                    <div><dt>Organisation Type</dt><dd>{organisationTypeLabels[organisationDetails.organisation_type] || organisationDetails.organisation_type || '—'}</dd></div>
+                    <div><dt>Organisation Name</dt><dd>{organisationDetails.organisation_name || '—'}</dd></div>
+                    <div><dt>State / City</dt><dd>{[currentStateLabel, organisationDetails.district].filter(Boolean).join(' / ') || '—'}</dd></div>
                   </dl>
                 </section>
 
                 <section className="organisation-review-card organisation-review-card--wide">
                   <header>
                     <h3>B. Tender Details</h3>
-                    <button type="button" className="organisation-secondary-action" onClick={() => visitStep(1)}>Edit</button>
+                    <button type="button" className="organisation-secondary-action" onClick={() => handleManualStepChange(1)}>Edit</button>
                   </header>
                   <dl>
                     <div><dt>Tender Title</dt><dd>{reviewValue('tender_title')}</dd></div>
                     <div><dt>Tender Reference No.</dt><dd>{displayedTenderReference || 'Generated by the portal when saved'}</dd></div>
+                    <div><dt>Tender Category</dt><dd>{reviewValue('work_category')}</dd></div>
                     <div><dt>Tender Type</dt><dd>{reviewValue('tender_type')}</dd></div>
                     <div><dt>Type of Work</dt><dd>{reviewData?.getAll('type_of_work').join(', ') || '—'}</dd></div>
                     <div><dt>Estimated Cost</dt><dd>{reviewValue('estimated_value') === '—' ? '—' : `₹ ${reviewValue('estimated_value')}`}</dd></div>
                     <div><dt>EMD Amount</dt><dd>{reviewValue('emd_amount') === '—' ? '—' : `₹ ${reviewValue('emd_amount')}`}</dd></div>
-                    <div><dt>Document Fee</dt><dd>{reviewValue('tender_fee')}</dd></div>
+                    <div><dt>Document Fee</dt><dd>{reviewValue('tender_fee') === '—' ? 'Optional / Nil' : `₹ ${reviewValue('tender_fee')}`}</dd></div>
                     <div><dt>Publishing Date</dt><dd>{formatDateTime(reviewValue('publication_date', ''))}</dd></div>
                     <div><dt>Bid Start Date &amp; Time</dt><dd>{formatDateTime(reviewValue('bid_submission_start', ''))}</dd></div>
                     <div><dt>Bid End Date &amp; Time</dt><dd>{formatDateTime(reviewValue('bid_submission_deadline', ''))}</dd></div>
@@ -1242,7 +1347,7 @@ export default function CreateNewTenderPage() {
                 <section className="organisation-review-card organisation-review-card--wide">
                   <header>
                     <h3>C. Uploaded Documents</h3>
-                    <button type="button" className="organisation-secondary-action" onClick={() => visitStep(2)}>Edit</button>
+                    <button type="button" className="organisation-secondary-action" onClick={() => handleManualStepChange(2)}>Edit</button>
                   </header>
                   <div className="organisation-upload-table-wrap">
                     <table className="organisation-upload-table organisation-tender-create-review-table">
@@ -1270,8 +1375,8 @@ export default function CreateNewTenderPage() {
                       ['Organisation details completed.', isStepComplete(0)],
                       ['Tender details completed.', isStepComplete(1)],
                       ['All mandatory documents uploaded.', isStepComplete(2)],
-                      ['Tender schedule and dates verified.', !getScheduleError(reviewData || new FormData())],
-                      ['Estimated cost, EMD and fees added.', Boolean(reviewValue('estimated_value', '') && reviewValue('emd_amount', '') && reviewValue('tender_fee', ''))],
+                      ['Tender schedule and dates verified.', hasAllScheduleDates && !getScheduleError(reviewData || new FormData())],
+                      ['Estimated cost and EMD added.', hasValidFinancialFields],
                       ['All information is correct.', isStepComplete(0) && isStepComplete(1) && isStepComplete(2)],
                     ].map(([label, complete]) => (
                       <li className={complete ? 'is-complete' : ''} key={label}>
@@ -1279,6 +1384,18 @@ export default function CreateNewTenderPage() {
                       </li>
                     ))}
                   </ul>
+                  {!organisationDocumentsComplete && (
+                    <p className="organisation-profile-summary-warning" role="status">
+                      Upload all mandatory organisation profile documents before submitting this tender.{' '}
+                      <button
+                        type="button"
+                        className="organisation-secondary-action"
+                        onClick={() => setShowDocumentModal(true)}
+                      >
+                        View required documents
+                      </button>
+                    </p>
+                  )}
                   <label className="organisation-check-confirm organisation-review-declaration">
                     <input type="checkbox" name="terms_confirmation" value="on" required />
                     <span>
@@ -1291,7 +1408,7 @@ export default function CreateNewTenderPage() {
           </section>
 
           <div className="organisation-form-actions">
-            <button type="button" className="organisation-secondary-action" disabled={step === 0 || isPublishing} onClick={() => visitStep(step - 1)}>
+            <button type="button" className="organisation-secondary-action" disabled={step === 0 || isPublishing} onClick={() => handleManualStepChange(step - 1)}>
               Back
             </button>
             <button type="button" className="organisation-secondary-action" disabled={!isDraftReady || !draftKey || isPublishing} onClick={saveDraft}>
@@ -1305,7 +1422,7 @@ export default function CreateNewTenderPage() {
               <button
                 type="button"
                 className="organisation-primary-action"
-                disabled={isPublishing || isSavingOrganisationDetails || !organisationDocumentsComplete}
+                disabled={isPublishing || isSavingOrganisationDetails}
                 onClick={showPublicationOptions}
               >
                 Submit Tender
@@ -1442,7 +1559,7 @@ export default function CreateNewTenderPage() {
                     type="button"
                     className="organisation-primary-action"
                     onClick={publishTender}
-                    disabled={isPublishing || !organisationDocumentsComplete}
+                    disabled={isPublishing}
                   >
                     {isPublishing ? 'Submitting tender…' : 'Independently'}
                   </button>
