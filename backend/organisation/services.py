@@ -176,6 +176,17 @@ def add_audit_log(profile, user, action, related_object=None, summary=''):
     )
 
 
+def generate_unique_bid_reference(bid_model=Bid):
+    """Return a unique NLETA bid reference, advancing sequentially past collisions."""
+    year = timezone.now().year
+    sequence = bid_model.objects.count() + 1
+    bid_reference = f'NLETA/BID/{year}/{sequence:04d}'
+    while bid_model.objects.filter(bid_reference=bid_reference).exists():
+        sequence += 1
+        bid_reference = f'NLETA/BID/{year}/{sequence:04d}'
+    return bid_reference
+
+
 def create_notification(profile, recipient, title, message):
     return OrganisationNotification.objects.create(
         organisation=profile,

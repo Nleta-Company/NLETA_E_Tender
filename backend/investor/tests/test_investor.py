@@ -1917,3 +1917,49 @@ class InvestorPanelTests(TestCase):
             item['query'] == clarification.query
             for item in response.data
         ))
+
+    def test_saved_tenders_reject_unpublished_tenders_and_category_aliases_match(self):
+        draft_tender = Tender.objects.create(
+            organisation=self.profile,
+            created_by=self.organisation_owner,
+            tender_reference='NLETA/INV/SAVED-DRAFT',
+            tender_title='Draft Lift Modernisation',
+            work_category='Lift Modernisation',
+            tender_type='Open Tender',
+            status=Tender.Status.DRAFT,
+        )
+        published_modern = Tender.objects.create(
+            organisation=self.profile,
+            created_by=self.organisation_owner,
+            tender_reference='NLETA/INV/MODERN-1',
+            tender_title='Published Modernisation',
+            work_category='Lift Modernisation',
+            tender_type='Open Tender',
+            status=Tender.Status.PUBLISHED,
+        )
+        client = self.client_for(self.investor)
+        self.assertEqual(
+            client.post(f'/api/investor/saved-tenders/{draft_tender.pk}/', {}, format='json').status_code,
+            404,
+        )
+        filtered = client.get('/api/investor/tenders/?category=Lift+Modernization')
+        self.assertEqual(filtered.status_code, 200)
+        self.assertEqual([item['id'] for item in filtered.data], [published_modern.pk])
+
+    @override_settings(
+        SUPABASE_URL='https://storage.example.test',
+        SUPABASE_SERVICE_ROLE_KEY='test-service-key',
+        SUPABASE_STORAGE_BUCKET='private-documents',
+    )
+    @patch('investor.views.create_supabase_signed_url', side_effect=OSError('timeout'))
+    def test_registration_payment_file_returns_502_on_supabase_error(self, _signed_url):
+        registration = InvestorTenderRegistration.objects.create(
+            investor=self.investor,
+            tender=self.tender,
+            fee_amount=Decimal('2000.00'),
+            payment_screenshot='investor/registration-payments/999/screenshots/missing.png',
+        )
+        response = self.client_for(self.investor).get(
+            f'/api/investor/registration-payments/{registration.pk}/file/?field=payment_screenshot',
+        )
+        self.assertEqual(response.status_code, 502)

@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { Link, useLocation, useNavigate, useParams } from 'react-router-dom';
 import { FiArrowLeft, FiCheckCircle, FiClock, FiUpload } from 'react-icons/fi';
 import { investorGet, investorUpload } from '../services/investorApi';
+import { apiFileUrl } from '../../config/env';
 import CopyableValue from '../../shared/components/CopyableValue';
 
 const PAYMENT_METHOD_LABELS = {
@@ -201,7 +202,7 @@ export default function InvestorRegistrationPaymentPage() {
                 <h2>Payment proof submitted</h2>
                 <p>Your payment is awaiting Admin verification. Registration will show as confirmed after approval.</p>
                 {payment.has_screenshot && (
-                  <a href={`/api/investor/registration-payments/${data.registration_id}/file/?field=payment_screenshot`} target="_blank" rel="noreferrer">View submitted screenshot</a>
+                  <a href={apiFileUrl(`/api/investor/registration-payments/${data.registration_id}/file/?field=payment_screenshot`)} target="_blank" rel="noreferrer">View submitted screenshot</a>
                 )}
               </div>
             </section>

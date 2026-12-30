@@ -434,6 +434,7 @@ class BidSerializer(serializers.ModelSerializer):
     application_data = serializers.SerializerMethodField()
     documents = serializers.SerializerMethodField()
     technical_evaluation_status = serializers.SerializerMethodField()
+    financial_bid_status = serializers.SerializerMethodField()
     registration_status = serializers.SerializerMethodField()
     required_documents_status = serializers.SerializerMethodField()
     clarification_status = serializers.SerializerMethodField()
@@ -444,7 +445,7 @@ class BidSerializer(serializers.ModelSerializer):
             'id', 'bid_reference', 'bidder_name', 'bidder_company_name',
             'bidder_profile_image_url', 'company_verification_status',
             'registration_status', 'required_documents_status',
-            'technical_evaluation_status', 'clarification_status',
+            'technical_evaluation_status', 'financial_bid_status', 'clarification_status',
             'submission_time', 'status', 'created_at', 'application_data', 'documents',
         ]
 
@@ -482,6 +483,17 @@ class BidSerializer(serializers.ModelSerializer):
         evaluations = getattr(obj, 'ordered_technical_evaluations', None)
         latest = evaluations[0] if evaluations else obj.technical_evaluations.order_by('-created_at').first()
         return latest.overall_status if latest else 'pending'
+
+    def get_financial_bid_status(self, obj):
+        try:
+            financial = obj.financial_bid
+        except FinancialBid.DoesNotExist:
+            return 'not_submitted'
+        if not financial.opened:
+            return 'submitted'
+        if financial.evaluation_status != FinancialBid.EvaluationStatus.PENDING:
+            return financial.evaluation_status
+        return 'opened'
 
     def get_registration_status(self, obj):
         from investor.models import InvestorTenderRegistration

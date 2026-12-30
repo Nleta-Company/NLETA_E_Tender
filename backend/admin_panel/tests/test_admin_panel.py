@@ -9,7 +9,12 @@ from rest_framework.test import APIClient
 from uuid import uuid4
 
 from accounts.models import User
-from investor.models import InvestorCompanyProfile, InvestorDocument, InvestorTenderRegistration
+from investor.models import (
+    InvestorCompanyProfile,
+    InvestorDocument,
+    InvestorSupportTicket,
+    InvestorTenderRegistration,
+)
 from organisation.models import (
     Corrigendum,
     OrganisationAuditLog,
@@ -1600,3 +1605,28 @@ class AdminPanelTests(TestCase):
         self.assertEqual(rejected_document.rejection_reason, 'Upload a clearer, signed certificate.')
         self.assertTrue(AdminAuditLog.objects.filter(action='organisation_document_reject').exists())
         self.assertTrue(AdminAuditLog.objects.filter(action='organisation_document_verify').exists())
+
+    def test_admin_can_update_investor_support_ticket_status(self):
+        ticket = InvestorSupportTicket.objects.create(
+            investor=self.investor,
+            category='Technical issue',
+            subject='Cannot preview BOQ',
+            description='Need assistance checking file format.',
+        )
+        client = self.client_for(self.admin)
+        missing_remarks = client.post(
+            f'/api/admin/investor-support/{ticket.pk}/action/',
+            {'status': 'resolved', 'remarks': ''},
+            format='json',
+        )
+        self.assertEqual(missing_remarks.status_code, 400)
+
+        resolved = client.post(
+            f'/api/admin/investor-support/{ticket.pk}/action/',
+            {'status': 'resolved', 'remarks': 'Guided investor on .xlsx format.'},
+            format='json',
+        )
+        self.assertEqual(resolved.status_code, 200)
+        ticket.refresh_from_db()
+        self.assertEqual(ticket.status, InvestorSupportTicket.Status.RESOLVED)
+        self.assertTrue(AdminAuditLog.objects.filter(action='investor_complaint_resolved').exists())

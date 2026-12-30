@@ -22,7 +22,7 @@ from rest_framework.pagination import PageNumberPagination
 from rest_framework.reverse import reverse
 from rest_framework.response import Response
 from rest_framework.views import APIView
-from rest_framework.exceptions import ValidationError
+from rest_framework.exceptions import APIException, ValidationError
 
 from .models import (
     Bid,
@@ -90,6 +90,7 @@ from .services import (
     amendment_snapshot_value,
     change_tender_status,
     create_notification,
+    generate_unique_bid_reference,
     upload_supabase_private_file,
     create_supabase_signed_url,
     delete_supabase_private_file,
@@ -247,10 +248,20 @@ def cleanup_corrigendum_uploads(object_paths):
             logger.exception('Could not remove an uncommitted Corrigendum file from Supabase Storage.')
 
 
+class StorageUploadFailed(APIException):
+    status_code = 502
+    default_detail = 'File storage upload failed. Please try again.'
+    default_code = 'storage_upload_failed'
+
+
 def store_organisation_file(upload, prefix):
     if upload is None:
         return None
-    object_path = upload_supabase_private_file(upload, prefix)
+    try:
+        object_path = upload_supabase_private_file(upload, prefix)
+    except (URLError, OSError, TimeoutError, ValueError) as exc:
+        logger.exception('Could not upload private file for prefix %s.', prefix)
+        raise StorageUploadFailed() from exc
     if object_path:
         return object_path
     return upload
@@ -1535,6 +1546,7 @@ class ReceivedBidView(generics.ListAPIView):
             'bidder',
             'bidder__investor_profile',
             'tender',
+            'financial_bid',
         ).prefetch_related(
             'documents',
             'submission_versions',
@@ -2557,8 +2569,18 @@ class SupportTicketView(generics.ListCreateAPIView):
 
     def perform_create(self, serializer):
         profile = get_profile(self.request)
-        validate_owned_file(self.request.FILES.get('attachment'))
-        ticket = serializer.save(organisation=profile, created_by=self.request.user)
+        uploaded = self.request.FILES.get('attachment')
+        validate_owned_file(uploaded)
+        stored_attachment = (
+            store_organisation_file(uploaded, f'organisation/{profile.pk}/support')
+            if uploaded
+            else ''
+        )
+        ticket = serializer.save(
+            organisation=profile,
+            created_by=self.request.user,
+            attachment=stored_attachment,
+        )
         SupportTicketHistory.objects.create(
             ticket=ticket,
             changed_by=self.request.user,
@@ -2707,8 +2729,14 @@ class ContractProgressView(APIView):
             return cancelled_tender_response()
         serializer = ProgressRecordSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
-        validate_owned_file(request.FILES.get('attachment'))
-        progress = serializer.save(contract=contract)
+        uploaded = request.FILES.get('attachment')
+        validate_owned_file(uploaded)
+        stored_attachment = (
+            store_organisation_file(uploaded, f'organisation/{profile.pk}/contracts/{contract.contract_number}/progress')
+            if uploaded
+            else ''
+        )
+        progress = serializer.save(contract=contract, attachment=stored_attachment)
         add_audit_log(profile, request.user, 'contract_progress_recorded', progress, 'Contract progress recorded.')
         return Response(ProgressRecordSerializer(progress).data, status=201)
 
@@ -2728,9 +2756,7 @@ class BidSubmissionView(APIView):
             return Response({'detail': 'Tender is not open for bid submission.'}, status=404)
         if tender.bid_submission_deadline and timezone.now() >= tender.bid_submission_deadline:
             return Response({'detail': 'The bid submission deadline has passed.'}, status=400)
-        bid_reference = f'NLETA/BID/{timezone.now().year}/{Bid.objects.count() + 1:04d}'
-        while Bid.objects.filter(bid_reference=bid_reference).exists():
-            bid_reference = f'NLETA/BID/{timezone.now().year}/{Bid.objects.count() + 1:04d}'
+        bid_reference = generate_unique_bid_reference(Bid)
         bid, created = Bid.objects.get_or_create(
             tender=tender,
             bidder=request.user,
@@ -2820,7 +2846,7 @@ class ClarificationSubmissionView(APIView):
 class FinancialBidSubmissionView(APIView):
     permission_classes = [permissions.IsAuthenticated]
 
-    def post(self, _request, _tender_id):
+    def post(self, request, tender_id=None):
         return Response(
             {'detail': 'Scalar financial bids are no longer accepted. Complete the published BOQ from your application.'},
             status=410,
@@ -2922,7 +2948,7 @@ class PrivateFileView(APIView):
         is_organisation = getattr(request.user, 'role', None) == 'organisation'
         is_admin = getattr(request.user, 'role', None) == 'admin' or request.user.is_superuser
         is_investor = getattr(request.user, 'role', None) == 'investor'
-        is_public_logo = category == 'profile' and not is_organisation and not is_admin
+        is_public_logo = category == 'profile' and not is_admin
         if not is_organisation and not is_admin and not is_investor and not is_public_logo:
             return Response({'detail': 'Document access denied.'}, status=403)
         profile = get_profile(request) if is_organisation else None
@@ -2952,7 +2978,12 @@ class PrivateFileView(APIView):
         if obj is None:
             return Response({'detail': 'Document not found.'}, status=404)
 
-        if is_public_logo and (
+        is_own_profile_logo = bool(
+            is_organisation
+            and category == 'profile'
+            and obj.owner_id == request.user.pk
+        )
+        if is_public_logo and not is_own_profile_logo and (
             not obj.logo
             or not obj.tenders.filter(
                 status__in=[Tender.Status.PUBLISHED, Tender.Status.ACTIVE],
@@ -3011,7 +3042,7 @@ class PrivateFileView(APIView):
                 return Response({'detail': 'Document access denied.'}, status=403)
             if isinstance(obj, CorrigendumDocument) and obj.corrigendum.tender.organisation_id != profile.pk:
                 return Response({'detail': 'Document access denied.'}, status=403)
-            if isinstance(obj, OrganisationProfile) and obj.owner_id != request.user.pk:
+            if isinstance(obj, OrganisationProfile) and category != 'profile' and obj.owner_id != request.user.pk:
                 return Response({'detail': 'Document access denied.'}, status=403)
 
         file_field = getattr(obj, file_field_name, None)

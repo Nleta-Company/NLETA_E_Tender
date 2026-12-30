@@ -39,7 +39,11 @@ from organisation.models import (
     TenderCancellationHistory,
 )
 from organisation.serializers import TenderSerializer
-from organisation.services import delete_supabase_private_file, upload_supabase_private_file
+from organisation.services import (
+    delete_supabase_private_file,
+    generate_unique_bid_reference,
+    upload_supabase_private_file,
+)
 
 
 class TenderPaymentScheduleValidationTests(SimpleTestCase):
@@ -2116,3 +2120,40 @@ class OrganisationBackendTests(TestCase):
             f'/api/organisation/private-files/corrigendum/{amendment.pk}/revised_document/',
         )
         self.assertEqual(response.status_code, 403)
+
+    @override_settings(
+        SUPABASE_URL='https://storage.example.test',
+        SUPABASE_SERVICE_ROLE_KEY='test-service-key',
+        SUPABASE_STORAGE_BUCKET='private-documents',
+    )
+    @patch(
+        'organisation.views.create_supabase_signed_url',
+        return_value='https://storage.example.test/storage/v1/object/sign/private-documents/logo?token=org',
+    )
+    def test_logged_in_organisation_can_view_other_published_organisation_logo(self, create_signed_url):
+        self.profile.logo.name = 'organisation/logos/published.png'
+        self.profile.save(update_fields=['logo'])
+        tender = self.create_tender(status=Tender.Status.PUBLISHED)
+        path = f'/api/organisation/private-files/profile/{self.profile.pk}/logo/?inline=1'
+
+        response = self.client_for(self.other_owner).get(path)
+        self.assertEqual(response.status_code, 302)
+
+        tender.status = Tender.Status.DRAFT
+        tender.save(update_fields=['status'])
+        denied = self.client_for(self.other_owner).get(path)
+        self.assertEqual(denied.status_code, 403)
+
+        own_profile_preview = self.client_for(self.owner).get(path)
+        self.assertEqual(own_profile_preview.status_code, 302)
+
+    def test_generate_unique_bid_reference_advances_past_collision(self):
+        tender = self.create_tender(status=Tender.Status.PUBLISHED)
+        year = timezone.now().year
+        Bid.objects.create(
+            tender=tender,
+            bidder=self.investor,
+            bid_reference=f'NLETA/BID/{year}/0002',
+            status='submitted',
+        )
+        self.assertEqual(generate_unique_bid_reference(Bid), f'NLETA/BID/{year}/0003')

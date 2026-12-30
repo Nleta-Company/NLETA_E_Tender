@@ -39,9 +39,22 @@ def _notification_path(notification):
     return '/organisation/notifications'
 
 
+def _is_local_origin(origin):
+    lowered = origin.lower()
+    return '://127.0.0.1' in lowered or '://localhost' in lowered
+
+
 def _notification_url(notification):
-    origins = getattr(settings, 'FRONTEND_ORIGINS', ())
-    origin = origins[0] if origins else 'http://localhost:5173'
+    origins = [origin for origin in getattr(settings, 'FRONTEND_ORIGINS', ()) if origin]
+    if not getattr(settings, 'DEBUG', False):
+        non_local = [origin for origin in origins if not _is_local_origin(origin)]
+        origin = non_local[0] if non_local else getattr(
+            settings,
+            'PRODUCTION_FRONTEND_ORIGIN',
+            origins[0] if origins else 'https://nleta-e-tender.vercel.app',
+        )
+    else:
+        origin = origins[0] if origins else 'http://localhost:5173'
     return urljoin(f'{origin.rstrip("/")}/', _notification_path(notification).lstrip('/'))
 
 

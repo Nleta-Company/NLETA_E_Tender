@@ -31,6 +31,7 @@ from .views import (
     AdminNotificationListView,
     TenderPublicationActionView,
     VerificationListView,
+    InvestorSupportActionView,
     InvestorSupportListView,
     InvestorRegistrationPaymentActionView,
     InvestorRegistrationPaymentFeeView,
@@ -94,4 +95,5 @@ urlpatterns = [
     path('tender-payment-settings/upi-qr/', TenderPaymentQrView.as_view()),
     path('audit-logs/', AuditLogListView.as_view()),
     path('investor-support/', InvestorSupportListView.as_view()),
+    path('investor-support/<int:ticket_id>/action/', InvestorSupportActionView.as_view()),
 ]

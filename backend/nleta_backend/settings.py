@@ -55,10 +55,15 @@ LOCAL_DEVELOPMENT_ORIGINS = [
     'http://localhost:5174',
 ]
 PRODUCTION_FRONTEND_ORIGIN = 'https://nleta-e-tender.vercel.app'
+DEFAULT_FRONTEND_ORIGINS = (
+    'http://127.0.0.1:5173,http://localhost:5173,http://127.0.0.1:5174,http://localhost:5174'
+    if DEBUG
+    else PRODUCTION_FRONTEND_ORIGIN
+)
 FRONTEND_ORIGINS = list(dict.fromkeys([
     *env_list(
         'FRONTEND_ORIGINS',
-        'http://127.0.0.1:5173,http://localhost:5173,http://127.0.0.1:5174,http://localhost:5174',
+        DEFAULT_FRONTEND_ORIGINS,
     ),
     PRODUCTION_FRONTEND_ORIGIN,
 ]))
@@ -191,7 +196,7 @@ CORS_ALLOW_CREDENTIALS = True
 CORS_URLS_REGEX = r'^/api/.*$'
 CSRF_TRUSTED_ORIGINS = env_list(
     'CSRF_TRUSTED_ORIGINS',
-    'http://127.0.0.1:5173,http://localhost:5173,http://127.0.0.1:5174,http://localhost:5174',
+    DEFAULT_FRONTEND_ORIGINS,
 )
 CSRF_TRUSTED_ORIGINS = list(dict.fromkeys([
     *CSRF_TRUSTED_ORIGINS,

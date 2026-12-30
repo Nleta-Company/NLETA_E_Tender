@@ -5,8 +5,17 @@
 This is the project-wide engineering change log. Backend authentication and database work is documented in detail below; append an entry here for every future code, configuration, migration, or dependency change, including small fixes.
 
 **Timezone:** Asia/Kolkata (IST, UTC+05:30).  
-**Last updated:** 2026-12-23.
+**Last updated:** 2026-12-30.
 **Security:** Never add passwords, OTP values, SMTP credentials, database URLs, secret keys, or personal account data to this log.
+
+### 2026-12-30 — Migrate local Django database to the new Supabase project
+
+- Confirmed `backend/nleta_backend/settings.py` loads the repository-root `.env` with `python-dotenv`'s default `override=False`; no process-level overrides were present for `DATABASE_URL`, `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY`, or `SUPABASE_STORAGE_BUCKET`. Django read the root `.env` configuration. The Supabase URL project reference matched the `postgres.<project-ref>` database username, and the database host used the Supabase session pooler in a different region from the previously audited database. No URL, password, or key was recorded.
+- A read-only connection through `migrate --plan` succeeded. The reviewed plan applied all pending migrations for a fresh schema; it contained no table drops or raw data-deletion SQL. Obsolete framework fields were removed only from tables created earlier in this same migration sequence. Existing migration backfills and the singleton payment-configuration default ran; no users, tenders, or sample business records were created.
+- All migrations applied successfully. `showmigrations` confirmed every migration is applied. Django system checks passed both before and after migration.
+- Read-only Supabase Storage bucket metadata returned HTTP 200 and confirmed `nleta-private-documents` exists and is private. Django uses the verified new project URL, configured service-role key, and bucket; existing upload, signed-preview, download, replacement, and deletion logic was not changed. The bucket was not created or made public.
+- Validation from `backend/`: `python manage.py check` passed before migration; `python manage.py migrate --plan` connected and displayed the reviewed plan; `python manage.py migrate --noinput` applied all migrations successfully; `python manage.py showmigrations` showed all migrations checked; `python manage.py check` passed after migration. A read-only Storage metadata request confirmed the configured bucket is private. No deployment was performed.
+- **Manual Render follow-up:** update/check the Render service's `DATABASE_URL`, `SUPABASE_URL` (project root URL, not `/rest/v1/`), `SUPABASE_SERVICE_ROLE_KEY`, and `SUPABASE_STORAGE_BUCKET` against the new project; keep the bucket private. Verify the existing production email, allowed-origin, and secure-cookie settings in Render, then deploy through the normal approved process. Local `.env` values are not automatically copied to Render.
 
 ### 2026-12-23 — Remove Notices from primary navigation
 

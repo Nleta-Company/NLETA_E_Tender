@@ -18,9 +18,9 @@ Configure the root `.env` before running the server:
 
 - Set `DJANGO_SECRET_KEY` to a generated secret. For example:
   `python -c "from django.core.management.utils import get_random_secret_key; print(get_random_secret_key())"`
-- Replace the example `DATABASE_URL` with the Supabase PostgreSQL connection URI. Do not include square brackets around the hostname, and URL-encode special characters in the database password.
-- Configure Gmail SMTP with an App Password (Google account 2-Step Verification must be enabled); use the Gmail address for both `EMAIL_HOST_USER` and `DEFAULT_FROM_EMAIL`.
-- If signup reports that Gmail rejected SMTP authentication, create a new Google App Password, update `EMAIL_HOST_PASSWORD` in the root `.env`, and restart Django. Do not use the normal Gmail password or share/commit the App Password.
+- Replace the example `DATABASE_URL` with the Supabase PostgreSQL connection URI (prefer the Supabase Session Pooler URI on IPv4-only hosts such as Render). Do not include square brackets around the hostname, and URL-encode special characters in the database password.
+- Configure `RESEND_API_KEY` and set `DEFAULT_FROM_EMAIL` to a verified `@nleta.org.in` sender (for example `info@nleta.org.in`) for signup/resend OTP delivery via Resend.
+- Optionally configure SMTP (`EMAIL_HOST`, `EMAIL_HOST_USER`, `EMAIL_HOST_PASSWORD`) for notification emails; with Gmail SMTP, use a Google App Password (2-Step Verification required). Do not share or commit secrets.
 - Set the one-time admin email, password, and optional full name in `BOOTSTRAP_ADMIN_*`.
 
 Run database migrations, create the initial admin, and start Django:
@@ -33,7 +33,7 @@ python manage.py runserver localhost:8000
 
 For local development, set `DJANGO_DEBUG=True` and configure `DATABASE_URL` with the Supabase PostgreSQL connection URI. SQLite persistence is disabled, and Django will refuse to start if the URL is missing or does not use PostgreSQL. Database connections are closed after each request by default to avoid exhausting Supabase's limited session pool; set `DJANGO_DB_CONN_MAX_AGE` to a positive number only when persistent connections are appropriate for the configured database. For production, set `DJANGO_DEBUG=False`, configure `DJANGO_ALLOWED_HOSTS`, `FRONTEND_ORIGINS`, and `CSRF_TRUSTED_ORIGINS`, and keep the secure-cookie and HTTPS settings enabled.
 
-The initial admin is created only when `bootstrap_admin` is run. Running the command again leaves its existing password unchanged. Public registration accepts only `organisation` and `investor` accounts; admin accounts cannot be created through the signup form. Signup details and a hashed password are kept in a pending-registration row until the email OTP is verified; only then is the active user account created. OTPs are sent to the email address entered on the form, using the configured Gmail account as sender. Login failures are rate-limited with Django Axes. Email OTPs are hashed at rest, expire, and have resend and attempt limits.
+The initial admin is created only when `bootstrap_admin` is run. Running the command again leaves its existing password unchanged. Public registration accepts only `organisation` and `investor` accounts; admin accounts cannot be created through the signup form. Signup details and a hashed password are kept in a pending-registration row until the email OTP is verified; only then is the active user account created. Signup OTPs are sent via the Resend HTTPS API using `RESEND_API_KEY` and `DEFAULT_FROM_EMAIL` (`@nleta.org.in`), while platform notification emails use Django's configured SMTP settings. Login failures are rate-limited with Django Axes. Email OTPs are hashed at rest, expire, and have resend and attempt limits.
 
 ## Frontend connection
 

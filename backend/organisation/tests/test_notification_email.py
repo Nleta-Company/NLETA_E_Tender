@@ -172,3 +172,14 @@ class NotificationEmailTests(TestCase):
         self.assertEqual(len(mail.outbox), 1)
         self.assertEqual(mail.outbox[0].to, [self.investor.email])
         self.assertFalse(PendingRegistration.objects.exists())
+
+    @override_settings(
+        DEBUG=False,
+        FRONTEND_ORIGINS=['http://127.0.0.1:5173', 'https://nleta-e-tender.vercel.app'],
+        PRODUCTION_FRONTEND_ORIGIN='https://nleta-e-tender.vercel.app',
+    )
+    def test_notification_url_skips_localhost_origin_in_production(self):
+        notification = self.create_notification(self.organisation_user)
+        self.assertIn('https://nleta-e-tender.vercel.app/organisation/tenders', mail.outbox[-1].body)
+        self.assertNotIn('127.0.0.1', mail.outbox[-1].body)
+        notification.refresh_from_db()

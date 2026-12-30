@@ -26,24 +26,34 @@ function DataPanel({ title, children, action }) {
 }
 
 function ListPage({ title, description, endpoint, columns, renderRow, actionEndpoint }) {
+  const [searchParams] = useSearchParams();
   const [rows, setRows] = useState([]);
-  const [search, setSearch] = useState('');
+  const [search, setSearch] = useState(() => searchParams.get('search') || '');
   const [error, setError] = useState('');
   const [message, setMessage] = useState('');
+  const [refreshKey, setRefreshKey] = useState(0);
+
+  useEffect(() => {
+    setSearch(searchParams.get('search') || '');
+  }, [searchParams]);
 
   useEffect(() => {
     let active = true;
     const suffix = search ? `?search=${encodeURIComponent(search)}` : '';
     adminGet(`${endpoint}${suffix}`)
-      .then((data) => { if (active) setRows(Array.isArray(data) ? data : data.results || []); })
+      .then((data) => { if (active) { setRows(Array.isArray(data) ? data : data.results || []); setError(''); } })
       .catch((requestError) => { if (active) setError(requestError.response?.data?.detail || 'Could not load records.'); });
     return () => { active = false; };
-  }, [endpoint, search]);
+  }, [endpoint, search, refreshKey]);
 
   async function runAction(row, action, reason = '') {
     if (!actionEndpoint) return;
     await adminPost(actionEndpoint(row), { action, reason })
-      .then(() => setMessage('Action completed.'))
+      .then(() => {
+        setMessage('Action completed.');
+        setError('');
+        setRefreshKey((value) => value + 1);
+      })
       .catch((requestError) => setMessage(requestError.response?.data?.detail || 'Action could not be completed.'));
   }
 
@@ -399,14 +409,18 @@ export function ManageInvestorsPage() {
 }
 
 export function ManageTendersPage() {
+  const [searchParams] = useSearchParams();
   const [rows, setRows] = useState([]);
-  const [search, setSearch] = useState('');
+  const [search, setSearch] = useState(() => searchParams.get('search') || '');
   const [remarks, setRemarks] = useState({});
   const [busyCancellationId, setBusyCancellationId] = useState(null);
   const [error, setError] = useState('');
   const [message, setMessage] = useState('');
-  const [searchParams] = useSearchParams();
   const highlightedCancellationId = searchParams.get('cancellation_request');
+
+  useEffect(() => {
+    setSearch(searchParams.get('search') || '');
+  }, [searchParams]);
 
   useEffect(() => {
     let active = true;
@@ -546,14 +560,18 @@ export function ManageTendersPage() {
 }
 
 export function AdminAmendmentsPage() {
+  const [searchParams] = useSearchParams();
   const [rows, setRows] = useState([]);
-  const [search, setSearch] = useState('');
+  const [search, setSearch] = useState(() => searchParams.get('search') || '');
   const [error, setError] = useState('');
   const [message, setMessage] = useState('');
   const [remarks, setRemarks] = useState({});
   const [busyId, setBusyId] = useState(null);
-  const [searchParams] = useSearchParams();
   const highlightedCorrigendumId = searchParams.get('corrigendum_id');
+
+  useEffect(() => {
+    setSearch(searchParams.get('search') || '');
+  }, [searchParams]);
 
   useEffect(() => {
     let active = true;
@@ -713,13 +731,38 @@ export function BidMonitoringPage() {
 
 export function ApprovalsPage() {
   const [rows, setRows] = useState([]);
-  useEffect(() => { adminGet('/admin/approvals/').then((data) => setRows(Array.isArray(data) ? data : data.results || [])).catch(() => setRows([])); }, []);
-  async function action(row, status) {
-    await adminPost(`/admin/approvals/${row.id}/action/`, { status, remarks: status === 'approved' ? 'Approved by Admin.' : 'Held for review.' });
+  const [message, setMessage] = useState('');
+  const [error, setError] = useState('');
+
+  async function loadApprovals() {
+    try {
+      const data = await adminGet('/admin/approvals/');
+      setRows(Array.isArray(data) ? data : data.results || []);
+      setError('');
+    } catch (requestError) {
+      setError(requestError.response?.data?.detail || 'Could not load approval requests.');
+    }
   }
+
+  useEffect(() => { loadApprovals(); }, []);
+
+  async function action(row, status) {
+    setMessage('');
+    setError('');
+    try {
+      await adminPost(`/admin/approvals/${row.id}/action/`, { status, remarks: status === 'approved' ? 'Approved by Admin.' : 'Held for review.' });
+      setMessage(`Request ${row.reference_id} marked ${status}.`);
+      await loadApprovals();
+    } catch (requestError) {
+      setError(requestError.response?.data?.detail || 'Could not update approval request.');
+    }
+  }
+
   return (
     <div className="admin-page">
       <PageHeader title="Approvals" description="Central approval queue for platform workflows." />
+      {error && <div className="admin-state admin-state--error" role="alert">{error}</div>}
+      {message && <div className="admin-state" role="status">{message}</div>}
       <DataPanel title="Pending Approval Items">
         <div className="admin-table-wrap"><table className="admin-table admin-table--wide"><thead><tr><th>Reference</th><th>Type</th><th>Submitted by</th><th>Status</th><th>Actions</th></tr></thead><tbody>{rows.map((row) => <tr key={row.id}><td>{row.reference_id}</td><td>{row.request_type}</td><td>{row.submitted_name}</td><td><span className="admin-status">{row.status}</span></td><td className="admin-table-actions"><button type="button" onClick={() => action(row, 'approved')}>Approve</button><button type="button" onClick={() => action(row, 'held')}>Hold</button></td></tr>)}</tbody></table>
           {!rows.length && <div className="admin-empty">No approval requests.</div>}
@@ -730,25 +773,100 @@ export function ApprovalsPage() {
 }
 
 export function ComplaintsPage() {
+  const [searchParams] = useSearchParams();
   const [organisationRows, setOrganisationRows] = useState([]);
   const [investorRows, setInvestorRows] = useState([]);
+  const [search, setSearch] = useState(() => searchParams.get('search') || '');
+  const [remarks, setRemarks] = useState({});
+  const [busyKey, setBusyKey] = useState('');
+  const [message, setMessage] = useState('');
+  const [error, setError] = useState('');
+
   useEffect(() => {
-    adminGet('/admin/complaints/')
-      .then((data) => setOrganisationRows(Array.isArray(data) ? data : data.results || []))
-      .catch(() => setOrganisationRows([]));
-    adminGet('/admin/investor-support/')
-      .then(setInvestorRows)
-      .catch(() => setInvestorRows([]));
+    setSearch(searchParams.get('search') || '');
+  }, [searchParams]);
+
+  async function loadComplaints() {
+    try {
+      const [orgData, invData] = await Promise.all([
+        adminGet('/admin/complaints/').catch(() => []),
+        adminGet('/admin/investor-support/').catch(() => []),
+      ]);
+      setOrganisationRows(Array.isArray(orgData) ? orgData : orgData.results || []);
+      setInvestorRows(Array.isArray(invData) ? invData : []);
+    } catch {
+      setError('Could not load complaints.');
+    }
+  }
+
+  useEffect(() => {
+    loadComplaints();
   }, []);
+
+  async function updateComplaintStatus(row, status) {
+    const key = `${row.source}-${row.id}`;
+    const note = (remarks[key] || '').trim();
+    if (['resolved', 'closed'].includes(status) && !note) {
+      setError('Enter resolution remarks before marking a complaint resolved or closed.');
+      return;
+    }
+    setBusyKey(key);
+    setError('');
+    setMessage('');
+    const endpoint = row.source === 'Organisation'
+      ? `/admin/complaints/${row.id}/action/`
+      : `/admin/investor-support/${row.id}/action/`;
+    try {
+      await adminPost(endpoint, { status, remarks: note });
+      setMessage(`${row.source} ticket #${row.id} updated.`);
+      await loadComplaints();
+    } catch (requestError) {
+      setError(requestError.response?.data?.detail || 'Could not update complaint status.');
+    } finally {
+      setBusyKey('');
+    }
+  }
+
+  const term = search.trim().toLowerCase();
   const rows = [
     ...organisationRows.map((row) => ({ ...row, source: 'Organisation' })),
-    ...investorRows.map((row) => ({ ...row, source: 'Investor', subject: row.subject })),
-  ];
+    ...investorRows.map((row) => ({ ...row, source: 'Investor' })),
+  ].filter((row) => !term || [row.subject, row.description, row.category, row.source, row.status].some(
+    (value) => String(value || '').toLowerCase().includes(term),
+  ));
+
   return (
     <div className="admin-page">
       <PageHeader title="Complaints & Disputes" description="Organisation and Investor complaint management." />
+      {error && <div className="admin-state admin-state--error" role="alert">{error}</div>}
+      {message && <div className="admin-state" role="status">{message}</div>}
+      <div className="admin-toolbar"><div className="admin-search"><FiSearch /><input value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Search complaints" /></div></div>
       <DataPanel title="Complaint Records">
-        <div className="admin-table-wrap"><table className="admin-table admin-table--wide"><thead><tr><th>ID</th><th>Source</th><th>Subject</th><th>Category</th><th>Status</th><th>Created</th></tr></thead><tbody>{rows.map((row) => <tr key={`${row.source}-${row.id}`}><td>{row.id}</td><td>{row.source}</td><td>{row.subject}</td><td>{row.category}</td><td><span className="admin-status">{row.status}</span></td><td>{row.created_at?.slice(0, 10)}</td></tr>)}</tbody></table>{!rows.length && <div className="admin-empty">No complaints.</div>}</div>
+        <div className="admin-table-wrap"><table className="admin-table admin-table--wide"><thead><tr><th>ID</th><th>Source</th><th>Subject &amp; Details</th><th>Category</th><th>Status</th><th>Created</th><th>Actions</th></tr></thead><tbody>{rows.map((row) => {
+          const key = `${row.source}-${row.id}`;
+          return (
+            <tr key={key}>
+              <td>{row.id}</td>
+              <td>{row.source}</td>
+              <td><strong>{row.subject}</strong>{row.description && <div><small>{row.description}</small></div>}</td>
+              <td>{row.category}</td>
+              <td><span className="admin-status">{String(row.status || '').replaceAll('_', ' ')}</span></td>
+              <td>{row.created_at?.slice(0, 10)}</td>
+              <td>
+                <input
+                  value={remarks[key] || ''}
+                  onChange={(event) => setRemarks((current) => ({ ...current, [key]: event.target.value }))}
+                  placeholder="Remarks (required to resolve/close)"
+                />
+                <div className="admin-table-actions">
+                  <button type="button" disabled={busyKey === key} onClick={() => updateComplaintStatus(row, 'in_progress')}>In Progress</button>
+                  <button type="button" disabled={busyKey === key} onClick={() => updateComplaintStatus(row, 'resolved')}>Resolve</button>
+                  <button type="button" disabled={busyKey === key} onClick={() => updateComplaintStatus(row, 'closed')}>Close</button>
+                </div>
+              </td>
+            </tr>
+          );
+        })}</tbody></table>{!rows.length && <div className="admin-empty">No complaints.</div>}</div>
       </DataPanel>
     </div>
   );
@@ -800,11 +918,25 @@ export function PlatformSettingsPage() {
 }
 
 export function AuditLogsPage() {
+  const [searchParams] = useSearchParams();
   const [rows, setRows] = useState([]);
-  useEffect(() => { adminGet('/admin/audit-logs/').then((data) => setRows(Array.isArray(data) ? data : data.results || [])).catch(() => setRows([])); }, []);
+  const [search, setSearch] = useState(() => searchParams.get('search') || '');
+
+  useEffect(() => {
+    setSearch(searchParams.get('search') || '');
+  }, [searchParams]);
+
+  useEffect(() => {
+    const suffix = search.trim() ? `?search=${encodeURIComponent(search.trim())}` : '';
+    adminGet(`/admin/audit-logs/${suffix}`)
+      .then((data) => setRows(Array.isArray(data) ? data : data.results || []))
+      .catch(() => setRows([]));
+  }, [search]);
+
   return (
     <div className="admin-page">
       <PageHeader title="Audit Logs" description="Permanent Admin and system activity records." />
+      <div className="admin-toolbar"><div className="admin-search"><FiSearch /><input value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Search audit logs" /></div></div>
       <DataPanel title="Recent Activity">
         <div className="admin-table-wrap"><table className="admin-table admin-table--wide"><thead><tr><th>ID</th><th>Admin</th><th>Action</th><th>Entity</th><th>Previous</th><th>New</th><th>Time</th></tr></thead><tbody>{rows.map((row) => <tr key={row.id}><td>{row.id}</td><td>{row.admin_name}</td><td>{row.action}</td><td>{row.entity_type}: {row.entity_reference}</td><td>{row.previous_status || '-'}</td><td>{row.new_status || '-'}</td><td>{row.created_at?.replace('T', ' ').slice(0, 16)}</td></tr>)}</tbody></table>{!rows.length && <div className="admin-empty">No audit records.</div>}</div>
       </DataPanel>

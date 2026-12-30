@@ -20,10 +20,11 @@ The root `.env.example` is the only committed environment template. To bootstrap
 2. In Render, create a Blueprint from the repository root containing `render.yaml`.
 3. This Blueprint runs migrations in Render's pre-deploy command, which is available only on a paid web-service plan. Review the plan and pricing before applying; Render's default plan is paid.
 4. Enter the requested environment values:
-   - `DATABASE_URL`: the existing Supabase PostgreSQL connection URI; URL-encode special characters in the password and retain `sslmode=require`.
+   - `DATABASE_URL`: the Supabase PostgreSQL Session Pooler URI (IPv4-compatible `...pooler.supabase.com:5432` with `postgres.<project_ref>` user for Render); URL-encode special characters in the password and retain `sslmode=require`.
    - `FRONTEND_ORIGINS`: comma-separated exact HTTPS frontend origins, without trailing slashes.
    - `CSRF_TRUSTED_ORIGINS`: the same exact HTTPS origins, without trailing slashes.
-   - `EMAIL_HOST`, `EMAIL_HOST_USER`, `EMAIL_HOST_PASSWORD`, and `DEFAULT_FROM_EMAIL`: production SMTP settings used for OTP and notifications.
+   - `RESEND_API_KEY` and `DEFAULT_FROM_EMAIL`: Resend API key and verified `@nleta.org.in` sender address (e.g. `info@nleta.org.in`) used for signup/resend OTP delivery.
+   - `EMAIL_HOST`, `EMAIL_HOST_USER`, and `EMAIL_HOST_PASSWORD`: production SMTP settings used for platform notification emails.
    - `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY`, and `SUPABASE_STORAGE_BUCKET`: the existing private-storage configuration. Keep the service-role key only in Render.
 5. Add any custom API hostname to `DJANGO_ALLOWED_HOSTS` in Render. The generated `*.onrender.com` hostname is added automatically.
 6. Apply the Blueprint and verify the Render deploy logs, database connectivity, and `/api/public/tenders/`.
@@ -44,7 +45,7 @@ To create the initial Admin, temporarily set `BOOTSTRAP_ADMIN_EMAIL` and `BOOTST
 
 The `VITE_*` variables are embedded in the public frontend build; never put credentials or private keys in them. Every API client uses the centralized frontend-origin `/api` base; production runtime resolves that origin from the page itself, and Vercel proxies it to Render. Set `VITE_API_BASE_URL` to the same origin as `VITE_FRONTEND_URL` (not the Render host); production builds reject a mismatch when both are set.
 
-The Render Blueprint sets `FRONTEND_ORIGINS` and `CSRF_TRUSTED_ORIGINS` to `https://nleta-e-tender.vercel.app`, and configures secure cookies with `SameSite=None`. Verify those values and `DJANGO_DEBUG=False` in the live Render service's Environment page; existing services may not reflect later Blueprint changes. The Django settings explicitly allow this production frontend origin, while these variables remain the deployment configuration for the CORS and CSRF allowlists. Add `DATABASE_URL`, SMTP credentials, and Supabase storage settings in Render's Environment page; never put those secrets in Vercel.
+The Render Blueprint sets `FRONTEND_ORIGINS` and `CSRF_TRUSTED_ORIGINS` to `https://nleta-e-tender.vercel.app`, and configures secure cookies with `SameSite=None`. Verify those values and `DJANGO_DEBUG=False` in the live Render service's Environment page; existing services may not reflect later Blueprint changes. The Django settings explicitly allow this production frontend origin, while these variables remain the deployment configuration for the CORS and CSRF allowlists. Add `DATABASE_URL`, `RESEND_API_KEY`, `DEFAULT_FROM_EMAIL`, SMTP credentials, and Supabase storage settings in Render's Environment page; never put those secrets in Vercel.
 
 ## Before launch
 

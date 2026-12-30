@@ -1712,7 +1712,23 @@ export function InvestorTendersPage() {
       {error && <div className="investor-state">{error}</div>}
       <div className="investor-filter-bar">
         <label><FiSearch /><input value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Search tender ID, title or organisation" /></label>
-        <select value={category} onChange={(event) => setCategory(event.target.value)}><option value="">All categories</option><option>Lift Installation</option><option>Lift AMC</option><option>Lift Modernization</option><option>Escalator Installation</option><option>Escalator Maintenance</option><option>Safety Audit</option></select>
+        <select value={category} onChange={(event) => setCategory(event.target.value)}>
+          <option value="">All categories</option>
+          <option>Lift Installation</option>
+          <option>Lift Annual Maintenance</option>
+          <option>Lift AMC</option>
+          <option>Lift Modernisation</option>
+          <option>Escalator Installation</option>
+          <option>Escalator Maintenance</option>
+          <option>Safety Inspection / Audit</option>
+          <option>Lift Spare Parts</option>
+          <option>Car Stacker</option>
+          <option>Scissor Lift</option>
+          <option>Hydraulic Lift</option>
+          <option>Moving Walk</option>
+          <option>Travelator</option>
+          <option>Other</option>
+        </select>
         <input value={location} onChange={(event) => setLocation(event.target.value)} placeholder="Location" />
       </div>
       <div className="investor-tender-grid">

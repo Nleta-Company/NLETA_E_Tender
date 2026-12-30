@@ -1398,10 +1398,6 @@ export function PaymentVerificationPage() {
   );
 }
 
-const listPages = [
-  { Component: PublicationStatusPage, title: 'Publication Status', section: 'Tender Management' },
-];
-
 export function PublicationStatusPage() {
   const [status, setStatus] = useState(null);
   const [error, setError] = useState('');
@@ -1823,7 +1819,7 @@ export function AmendmentsPage() {
 }
 
 function FiFileIcon() {
-  return <FiDownload />;
+  return <FiFileText />;
 }
 
 export function TenderCancellationPage() {
@@ -1908,6 +1904,17 @@ export function TenderCancellationPage() {
   );
 }
 
+const FINANCIAL_BID_STATUS_LABELS = {
+  not_submitted: 'Not Submitted',
+  submitted: 'Submitted (Sealed)',
+  opened: 'Opened',
+  pending: 'Pending Review',
+  under_review: 'Under Review',
+  responsive: 'Responsive',
+  non_responsive: 'Non-Responsive',
+  further_review: 'Further Review',
+};
+
 export function ReceivedBidsPage() {
   const [bids, setBids] = useState([]);
   const [error, setError] = useState('');
@@ -1929,7 +1936,11 @@ export function ReceivedBidsPage() {
                 <td><BidderIdentity bid={bid} /></td>
                 <td>{bid.submission_time?.replace('T', ' ').slice(0, 16)}</td>
                 <td><span className="organisation-status status-approved">{bid.status}</span></td>
-                <td><span className="organisation-status status-review">Submitted</span></td>
+                <td>
+                  <span className={`organisation-status ${bid.financial_bid_status && bid.financial_bid_status !== 'not_submitted' ? 'status-review' : ''}`}>
+                    {FINANCIAL_BID_STATUS_LABELS[bid.financial_bid_status] || 'Not Submitted'}
+                  </span>
+                </td>
                 <td>
                   <details className="organisation-bid-details">
                     <summary>View submission</summary>
@@ -1954,39 +1965,6 @@ export function ReceivedBidsPage() {
               </tr>
             ))}</tbody>
             {!bids.length && <tbody><tr><td colSpan="6">No bids received.</td></tr></tbody>}
-          </table>
-        </div>
-      </Panel>
-    </div>
-  );
-}
-
-export function TechnicalEvaluationPage() {
-  const [status, setStatus] = useState({});
-  const [bids, setBids] = useState([]);
-  const [message, setMessage] = useState('');
-  useEffect(() => {
-    organisationGet('/organisation/bids/')
-      .then(setBids)
-      .catch((error) => setMessage(error.response?.data?.detail || 'Could not load bids.'));
-  }, []);
-  async function evaluate(bidId, value) {
-    await organisationWrite('post', `/organisation/bids/${bidId}/technical-evaluation/`, {
-      eligibility_result: value,
-      document_result: value,
-      technical_compliance: value,
-      overall_status: value,
-    }).then(() => setMessage('Technical evaluation saved.')).catch((error) => setMessage(error.response?.data?.detail || 'Could not save evaluation.'));
-  }
-  return (
-    <div className="organisation-page">
-      <PageHeader section="Bid Management" title="Technical Evaluation" description="Document verification and eligibility checklist." />
-      {message && <div className="organisation-save-note">{message}</div>}
-      <Panel title="Bidder Evaluation">
-        <div className="organisation-table-wrap">
-          <table className="organisation-table organisation-table--wide"><thead><tr><th>Bidder</th><th>Admin verification</th><th>Registration</th><th>Experience</th><th>Technical Documents</th><th>Eligibility</th><th>Status</th></tr></thead>
-            <tbody>{bids.map((bid) => <tr key={bid.id}><td><BidderIdentity bid={bid} /></td><td>{COMPANY_VERIFICATION_LABELS[bid.company_verification_status] || 'Not submitted'}</td><td>{bid.status === 'submitted' ? 'Pending' : 'Reviewed'}</td><td>Pending</td><td>Pending</td><td>Pending</td><td><select value={status[bid.id] || 'pending'} onChange={(event) => { setStatus((current) => ({ ...current, [bid.id]: event.target.value })); evaluate(bid.id, event.target.value); }}><option value="pending">Pending</option><option value="qualified">Qualified</option><option value="disqualified">Disqualified</option></select></td></tr>)}</tbody>
-            {!bids.length && <tbody><tr><td colSpan="7">No bids available for evaluation.</td></tr></tbody>}
           </table>
         </div>
       </Panel>
@@ -2035,89 +2013,6 @@ export function ClarificationsPage() {
             )}
           </article>
         ))}
-      </Panel>
-    </div>
-  );
-}
-
-export function FinancialEvaluationPage() {
-  const [rows, setRows] = useState([]);
-  const [error, setError] = useState('');
-  const [downloadingBidId, setDownloadingBidId] = useState(null);
-  useEffect(() => {
-    organisationGet('/organisation/tenders/')
-      .then(async (tenders) => {
-        if (!tenders.length) return;
-        const data = await organisationGet(`/organisation/tenders/${tenders[0].id}/financial-evaluation/`);
-        setRows(data.comparative_statement || []);
-      })
-      .catch((requestError) => setError(requestError.response?.data?.detail || 'Financial bids are not open yet.'));
-  }, []);
-  async function downloadSubmittedBOQ(row) {
-    setDownloadingBidId(row.bid_id);
-    setError('');
-    try {
-      const file = await organisationDownload(`/organisation/bids/${row.bid_id}/financial-boq/workbook/`);
-      const url = URL.createObjectURL(file);
-      const link = document.createElement('a');
-      link.href = url;
-      link.download = `${row.bid_reference}-submitted-BOQ.xlsx`;
-      document.body.append(link);
-      link.click();
-      link.remove();
-      window.setTimeout(() => URL.revokeObjectURL(url), 1000);
-    } catch (requestError) {
-      setError(requestError.response?.data?.detail || 'Could not download the submitted BOQ workbook.');
-    } finally {
-      setDownloadingBidId(null);
-    }
-  }
-  return (
-    <div className="organisation-page">
-      <PageHeader section="Bid Management" title="Financial Evaluation" description="Financial quotations are shown after the opening stage." />
-      {error && <div className="organisation-save-note" role="alert">{error}</div>}
-      <Panel title="Qualified Bidders — Comparative Statement">
-        <div className="organisation-table-wrap"><table className="organisation-table organisation-table--wide"><thead><tr><th>Rank</th><th>Bidder</th><th>Quoted Amount</th><th>Status</th><th>Submitted BOQ</th><th>Remarks</th></tr></thead>
-          <tbody>{rows.map((row) => <tr key={row.bid_id}>
-            <td><strong>L{row.rank}</strong></td>
-            <td><BidderIdentity bid={row} /></td>
-            <td>{row.quoted_amount}</td>
-            <td><span className="organisation-status status-approved">Qualified</span></td>
-            <td>
-              <details className="organisation-financial-boq-details">
-                <summary>View BOQ ({row.boq_data?.items?.length || 0} items)</summary>
-                {row.original_workbook_url && (
-                  <button
-                    type="button"
-                    className="organisation-secondary-action"
-                    onClick={() => downloadSubmittedBOQ(row)}
-                    disabled={downloadingBidId === row.bid_id}
-                  >
-                    <FiDownload aria-hidden="true" />
-                    {downloadingBidId === row.bid_id ? 'Preparing…' : 'Download original submitted workbook'}
-                  </button>
-                )}
-                <div className="organisation-table-wrap">
-                  <table className="organisation-table organisation-table--wide">
-                    <thead><tr><th>Description</th><th>Quantity</th><th>Bidder rate</th><th>Charges / taxes</th><th>Calculated total</th></tr></thead>
-                    <tbody>{(row.boq_data?.items || []).map((item, index) => (
-                      <tr key={index}>
-                        <td>{item.description}</td>
-                        <td>{item.quantity} {item.unit}</td>
-                        <td>₹{item.bidder_rate}</td>
-                        <td>{Object.entries(item.charges || {}).map(([key, value]) => `${key.replaceAll('_', ' ')}: ${value}`).join(' · ') || '—'}</td>
-                        <td>₹{item.amounts?.total || '—'}</td>
-                      </tr>
-                    ))}</tbody>
-                    <tfoot><tr><th colSpan="4">Total</th><th>₹{row.boq_data?.total || row.quoted_amount}</th></tr></tfoot>
-                  </table>
-                </div>
-              </details>
-            </td>
-            <td>{row.remarks || 'No remarks'}</td>
-          </tr>)}</tbody>
-          {!rows.length && <tbody><tr><td colSpan="6">No opened financial bids.</td></tr></tbody>}
-        </table></div>
       </Panel>
     </div>
   );
@@ -2337,43 +2232,138 @@ export function TenderAwardPage() {
 export function ContractTrackingPage() {
   const [tenders, setTenders] = useState([]);
   const [selectedTender, setSelectedTender] = useState('');
+  const [award, setAward] = useState(null);
   const [contract, setContract] = useState(null);
   const [milestones, setMilestones] = useState([]);
   const [progress, setProgress] = useState([]);
   const [message, setMessage] = useState('');
+  const [busy, setBusy] = useState(false);
+
+  async function loadContractData(tenderId) {
+    if (!tenderId) return;
+    const [awardData, contractData, milestoneData, progressData] = await Promise.all([
+      organisationGet(`/organisation/tenders/${tenderId}/award/`).catch(() => null),
+      organisationGet(`/organisation/tenders/${tenderId}/contract/`).catch(() => null),
+      organisationGet(`/organisation/tenders/${tenderId}/contract/milestones/`).catch(() => []),
+      organisationGet(`/organisation/tenders/${tenderId}/contract/progress/`).catch(() => []),
+    ]);
+    setAward(awardData);
+    setContract(contractData);
+    setMilestones(Array.isArray(milestoneData) ? milestoneData : []);
+    setProgress(Array.isArray(progressData) ? progressData : []);
+  }
+
   useEffect(() => {
-    organisationGet('/organisation/tenders/').then((rows) => { setTenders(rows); if (rows[0]) setSelectedTender(String(rows[0].id)); }).catch(() => setTenders([]));
+    organisationGet('/organisation/tenders/').then((rows) => {
+      setTenders(rows);
+      if (rows[0]) setSelectedTender(String(rows[0].id));
+    }).catch(() => setTenders([]));
   }, []);
+
   useEffect(() => {
-    if (!selectedTender) return;
-    organisationGet(`/organisation/tenders/${selectedTender}/contract/`).then(setContract).catch(() => setContract(null));
-    organisationGet(`/organisation/tenders/${selectedTender}/contract/milestones/`).then(setMilestones).catch(() => setMilestones([]));
-    organisationGet(`/organisation/tenders/${selectedTender}/contract/progress/`).then(setProgress).catch(() => setProgress([]));
+    loadContractData(selectedTender);
   }, [selectedTender]);
+
   return (
     <div className="organisation-page">
       <PageHeader section="Bid Management" title="Contract & Work Tracking" description="Track agreement, milestones and completion records." />
-      {tenders.length > 0 && <div className="organisation-form-grid--panel"><label className="organisation-field"><span>Select tender</span><select value={selectedTender} onChange={(event) => setSelectedTender(event.target.value)}>{tenders.map((tender) => <option value={tender.id} key={tender.id}>{tender.tender_reference}</option>)}</select></label></div>}
-      {message && <div className="organisation-save-note">{message}</div>}
+      {tenders.length > 0 && <div className="organisation-form-grid--panel"><label className="organisation-field"><span>Select tender</span><select value={selectedTender} onChange={(event) => { setMessage(''); setSelectedTender(event.target.value); }}>{tenders.map((tender) => <option value={tender.id} key={tender.id}>{tender.tender_reference}</option>)}</select></label></div>}
+      {message && <div className="organisation-save-note" role="status">{message}</div>}
       <div className="organisation-status-grid">
         {[['Contract start', contract?.start_date || 'Not set'], ['Contract number', contract?.contract_number || 'Not set'], ['Completion status', contract?.completion_status || 'Not set'], ['Work progress records', String(progress.length)]].map(([label, value]) => <Panel title={label} key={label}><strong className="organisation-big-value">{value}</strong></Panel>)}
       </div>
+
+      {!contract && (
+        <Panel title="Create Contract">
+          {award ? (
+            <form className="organisation-form-grid organisation-form-grid--panel" onSubmit={async (event) => {
+              event.preventDefault();
+              const formElement = event.currentTarget;
+              const formData = new FormData(formElement);
+              setBusy(true);
+              setMessage('');
+              try {
+                await organisationUpload(`/organisation/tenders/${selectedTender}/contract/`, formData);
+                setMessage('Contract created.');
+                formElement.reset();
+                await loadContractData(selectedTender);
+              } catch (error) {
+                setMessage(error.response?.data?.detail || 'Could not create contract.');
+              } finally {
+                setBusy(false);
+              }
+            }}>
+              <label className="organisation-field"><span>Contract number</span><input name="contract_number" required maxLength={100} placeholder="e.g. CON/2026/001" /></label>
+              <label className="organisation-field"><span>Contract amount (INR)</span><input name="contract_amount" type="number" step="0.01" min="0.01" required defaultValue={award.award_amount || ''} /></label>
+              <label className="organisation-field"><span>Start date</span><input name="start_date" type="date" required /></label>
+              <label className="organisation-field"><span>End date</span><input name="end_date" type="date" required /></label>
+              <label className="organisation-upload-row"><span>Agreement document (optional)</span><input name="agreement_document" type="file" accept=".pdf,.jpg,.jpeg,.png,.doc,.docx" /><b><FiUpload /> Choose file</b></label>
+              <label className="organisation-upload-row"><span>Work order (optional)</span><input name="work_order" type="file" accept=".pdf,.jpg,.jpeg,.png,.doc,.docx" /><b><FiUpload /> Choose file</b></label>
+              <button type="submit" className="organisation-primary-action organisation-inline-button" disabled={busy}>Create Contract</button>
+            </form>
+          ) : (
+            <p>Approve a Tender Award before creating a contract for this tender.</p>
+          )}
+        </Panel>
+      )}
+
       <Panel title="Milestones">
         <div className="organisation-table-wrap"><table className="organisation-table organisation-table--wide"><thead><tr><th>Milestone</th><th>Target Date</th><th>Status</th><th>Progress</th></tr></thead><tbody>{milestones.map((item) => <tr key={item.id}><td>{item.title}</td><td>{item.target_date || 'Not set'}</td><td>{item.status}</td><td>{item.progress_percent}%</td></tr>)}</tbody>{!milestones.length && <tbody><tr><td colSpan="4">No milestones recorded.</td></tr></tbody>}</table></div>
         {contract && (
           <form className="organisation-form-grid organisation-form-grid--panel" onSubmit={async (event) => {
             event.preventDefault();
-            const form = new FormData(event.currentTarget);
-            await organisationWrite('post', `/organisation/tenders/${selectedTender}/contract/milestones/`, {
-              title: form.get('title'), target_date: form.get('target_date') || null,
-              status: form.get('status'), progress_percent: form.get('progress_percent') || 0,
-            }).then(() => { setMessage('Milestone saved.'); }).catch((error) => setMessage(error.response?.data?.detail || 'Could not save milestone.'));
+            const formElement = event.currentTarget;
+            const form = new FormData(formElement);
+            setBusy(true);
+            setMessage('');
+            try {
+              await organisationWrite('post', `/organisation/tenders/${selectedTender}/contract/milestones/`, {
+                title: form.get('title'), target_date: form.get('target_date') || null,
+                status: form.get('status'), progress_percent: form.get('progress_percent') || 0,
+              });
+              setMessage('Milestone saved.');
+              formElement.reset();
+              await loadContractData(selectedTender);
+            } catch (error) {
+              setMessage(error.response?.data?.detail || 'Could not save milestone.');
+            } finally {
+              setBusy(false);
+            }
           }}>
             <label className="organisation-field"><span>Milestone title</span><input name="title" required /></label>
             <label className="organisation-field"><span>Target date</span><input name="target_date" type="date" /></label>
             <label className="organisation-field"><span>Status</span><select name="status"><option>pending</option><option>in_progress</option><option>completed</option></select></label>
             <label className="organisation-field"><span>Progress %</span><input name="progress_percent" type="number" min="0" max="100" /></label>
-            <button type="submit" className="organisation-primary-action organisation-inline-button">Add Milestone</button>
+            <button type="submit" className="organisation-primary-action organisation-inline-button" disabled={busy}>Add Milestone</button>
+          </form>
+        )}
+      </Panel>
+
+      <Panel title="Work Progress Records">
+        <div className="organisation-table-wrap"><table className="organisation-table organisation-table--wide"><thead><tr><th>Inspection Date</th><th>Progress</th><th>Description</th><th>Recorded</th></tr></thead><tbody>{progress.map((item) => <tr key={item.id}><td>{item.inspection_date || 'Not set'}</td><td>{item.progress_percent}%</td><td>{item.description}</td><td>{item.created_at?.slice(0, 10)}</td></tr>)}</tbody>{!progress.length && <tbody><tr><td colSpan="4">No progress records saved.</td></tr></tbody>}</table></div>
+        {contract && (
+          <form className="organisation-form-grid organisation-form-grid--panel" onSubmit={async (event) => {
+            event.preventDefault();
+            const formElement = event.currentTarget;
+            const formData = new FormData(formElement);
+            setBusy(true);
+            setMessage('');
+            try {
+              await organisationUpload(`/organisation/tenders/${selectedTender}/contract/progress/`, formData);
+              setMessage('Work progress recorded.');
+              formElement.reset();
+              await loadContractData(selectedTender);
+            } catch (error) {
+              setMessage(error.response?.data?.detail || 'Could not save work progress.');
+            } finally {
+              setBusy(false);
+            }
+          }}>
+            <label className="organisation-field"><span>Progress %</span><input name="progress_percent" type="number" min="0" max="100" required /></label>
+            <label className="organisation-field"><span>Inspection date</span><input name="inspection_date" type="date" /></label>
+            <label className="organisation-field organisation-field--wide"><span>Inspection description</span><textarea name="description" rows="2" required /></label>
+            <label className="organisation-upload-row organisation-field--wide"><span>Inspection document (optional)</span><input name="attachment" type="file" accept=".pdf,.jpg,.jpeg,.png,.doc,.docx" /><b><FiUpload /> Choose file</b></label>
+            <button type="submit" className="organisation-primary-action organisation-inline-button" disabled={busy}>Record Progress</button>
           </form>
         )}
       </Panel>

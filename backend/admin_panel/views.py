@@ -1359,14 +1359,32 @@ class InvestorRegistrationPaymentFileView(APIView):
         if not stored_file:
             return Response({'detail': 'Payment file not uploaded.'}, status=404)
         download = request.query_params.get('download') == '1'
-        signed_url = create_supabase_signed_url(
-            str(stored_file),
-            expires_seconds=300,
-            download=download,
-        )
+        try:
+            if stored_file.storage.exists(str(stored_file)):
+                return FileResponse(stored_file.open('rb'), as_attachment=download)
+        except (FileNotFoundError, OSError):
+            logger.exception('Could not read local registration payment file for Admin.')
+        if not all((
+            settings.SUPABASE_URL,
+            settings.SUPABASE_SERVICE_ROLE_KEY,
+            settings.SUPABASE_STORAGE_BUCKET,
+        )):
+            return Response({
+                'detail': 'Private payment file storage is not configured.',
+                'code': 'document_storage_unavailable',
+            }, status=503)
+        try:
+            signed_url = create_supabase_signed_url(
+                str(stored_file),
+                expires_seconds=300,
+                download=download,
+            )
+        except (URLError, OSError, TimeoutError, ValueError):
+            logger.exception('Could not create a signed URL for Admin registration payment file.')
+            return Response({'detail': 'Payment file is temporarily unavailable.'}, status=502)
         if signed_url:
             return HttpResponseRedirect(signed_url)
-        return FileResponse(stored_file.open('rb'), as_attachment=download)
+        return Response({'detail': 'Payment file is temporarily unavailable.'}, status=502)
 
 
 class PaymentFeeView(APIView):
@@ -1936,6 +1954,63 @@ class InvestorSupportListView(APIView):
             }
             for ticket in support
         ])
+
+
+class InvestorSupportActionView(APIView):
+    permission_classes = [permissions.IsAuthenticated, IsAdminUser]
+
+    @transaction.atomic
+    def post(self, request, ticket_id):
+        ticket = InvestorSupportTicket.objects.select_related('investor').filter(pk=ticket_id).first()
+        if ticket is None:
+            return Response({'detail': 'Support ticket not found.'}, status=404)
+        new_status = str(request.data.get('status') or '').strip()
+        remarks = str(request.data.get('remarks') or '').strip()
+        if new_status == 'in_progress':
+            new_status = InvestorSupportTicket.Status.UNDER_REVIEW
+        allowed = {
+            InvestorSupportTicket.Status.OPEN,
+            InvestorSupportTicket.Status.ASSIGNED,
+            InvestorSupportTicket.Status.UNDER_REVIEW,
+            InvestorSupportTicket.Status.RESOLVED,
+            InvestorSupportTicket.Status.CLOSED,
+        }
+        if new_status not in allowed:
+            return Response({'detail': 'Invalid complaint status.'}, status=400)
+        if new_status in {InvestorSupportTicket.Status.RESOLVED, InvestorSupportTicket.Status.CLOSED} and not remarks:
+            return Response({'detail': 'Resolution remarks are required.'}, status=400)
+        previous = ticket.status
+        ticket.status = new_status
+        ticket.save(update_fields=['status', 'updated_at'])
+        record_admin_action(
+            request,
+            f'investor_complaint_{ticket.status}',
+            'InvestorSupportTicket',
+            ticket.pk,
+            previous,
+            ticket.status,
+            remarks,
+        )
+        default_org = OrganisationProfile.objects.order_by('pk').first()
+        if default_org is not None:
+            notify_recipient(
+                default_org,
+                ticket.investor,
+                'Support ticket update',
+                f'Support ticket #{ticket.pk} status changed to {ticket.status.replace("_", " ")}.'
+                + (f' Remarks: {remarks}' if remarks else ''),
+            )
+        return Response({
+            'id': ticket.id,
+            'investor_id': ticket.investor_id,
+            'investor_name': ticket.investor.full_name,
+            'investor_email': ticket.investor.email,
+            'category': ticket.category,
+            'subject': ticket.subject,
+            'description': ticket.description,
+            'status': ticket.status,
+            'created_at': ticket.created_at,
+        })
 
 
 class AuditLogListView(generics.ListAPIView):

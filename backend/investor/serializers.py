@@ -329,13 +329,6 @@ class BidDocumentSerializer(serializers.ModelSerializer):
             },
             request=self.context.get('request'),
         )
-        return f'{url}?{query}'
-
-    def get_download_url(self, obj):
-        return self._file_url(obj, 'download=1')
-
-    def get_preview_url(self, obj):
-        return self._file_url(obj, 'inline=1')
         return f'{url}?{query}' if query else url
 
     def get_preview_url(self, obj):

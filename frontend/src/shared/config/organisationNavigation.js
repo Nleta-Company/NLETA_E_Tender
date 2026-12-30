@@ -44,6 +44,7 @@ export const organisationNavigationSections = [
     items: [
       { label: 'Received Bids', to: '/organisation/bids', icon: FiFolder },
       { label: 'Technical Evaluation', to: '/organisation/technical-evaluation', icon: FiFileText },
+      { label: 'Clarifications', to: '/organisation/clarifications', icon: FiHelpCircle },
       { label: 'Financial Evaluation', to: '/organisation/financial-evaluation', icon: FiBriefcase },
       { label: 'Tender Award', to: '/organisation/award', icon: FiBriefcase },
       { label: 'Contract & Work Tracking', to: '/organisation/contracts', icon: FiFolder },
@@ -85,6 +86,7 @@ export const organisationNavigationHindi = {
   'Bid Management': 'बोली प्रबंधन',
   'Received Bids': 'प्राप्त बोलियाँ',
   'Technical Evaluation': 'तकनीकी मूल्यांकन',
+  Clarifications: 'स्पष्टीकरण',
   'Financial Evaluation': 'वित्तीय मूल्यांकन',
   'Tender Award': 'निविदा आवंटन',
   'Contract & Work Tracking': 'अनुबंध और कार्य प्रगति',

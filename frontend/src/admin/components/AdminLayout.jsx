@@ -30,7 +30,8 @@ export default function AdminLayout() {
   const [notifications, setNotifications] = useState([]);
   const [unreadCount, setUnreadCount] = useState(0);
   const [notificationError, setNotificationError] = useState('');
-  const { pathname, state } = useLocation();
+  const { pathname, search: locationSearch, state } = useLocation();
+  const [globalSearch, setGlobalSearch] = useState(() => new URLSearchParams(locationSearch).get('search') || '');
   const navigate = useNavigate();
   const { user } = useAuth();
   const { language, theme, setLanguage, setTheme } = usePortalPreferences();
@@ -43,10 +44,58 @@ export default function AdminLayout() {
   const translate = (label) => language === 'hi' ? adminNavigationHindi[label] || label : label;
 
   useEffect(() => {
+    const querySearch = new URLSearchParams(locationSearch).get('search') || '';
+    setGlobalSearch(querySearch);
+  }, [locationSearch]);
+
+  function handleGlobalSearch(event) {
+    event.preventDefault();
+    const trimmed = globalSearch.trim();
+    const searchablePaths = [
+      '/admin/organisations',
+      '/admin/investors',
+      '/admin/tenders',
+      '/admin/amendments',
+      '/admin/complaints',
+      '/admin/audit-logs',
+    ];
+    const targetPath = searchablePaths.some((prefix) => pathname.startsWith(prefix))
+      ? pathname
+      : '/admin/tenders';
+    const nextParams = new URLSearchParams();
+    if (trimmed) nextParams.set('search', trimmed);
+    navigate(`${targetPath}${nextParams.toString() ? `?${nextParams.toString()}` : ''}`);
+  }
+
+  useEffect(() => {
     const requestedSection = state?.adminSection;
     const hasRequestedSection = adminNavigationSections.some((section) => section.key === requestedSection);
     setSelectedSection(hasRequestedSection ? requestedSection : activeSection);
   }, [activeSection, state?.adminSection]);
+
+  useEffect(() => {
+    const querySearch = new URLSearchParams(locationSearch).get('search') || '';
+    setGlobalSearch(querySearch);
+  }, [locationSearch]);
+
+  function handleGlobalSearch(event) {
+    event.preventDefault();
+    const trimmed = globalSearch.trim();
+    const searchablePaths = [
+      '/admin/organisations',
+      '/admin/investors',
+      '/admin/tenders',
+      '/admin/amendments',
+      '/admin/complaints',
+      '/admin/audit-logs',
+    ];
+    const targetPath = searchablePaths.some((prefix) => pathname.startsWith(prefix))
+      ? pathname
+      : '/admin/tenders';
+    const nextParams = new URLSearchParams();
+    if (trimmed) nextParams.set('search', trimmed);
+    navigate(`${targetPath}${nextParams.toString() ? `?${nextParams.toString()}` : ''}`);
+  }
 
   useEffect(() => {
     let active = true;
@@ -138,7 +187,15 @@ export default function AdminLayout() {
             <span>{language === 'hi' ? 'प्रशासन कार्यक्षेत्र' : 'Admin Workspace'}</span>
             <strong>{adminName}</strong>
           </div>
-          <div className="admin-header-search"><FiSearch /><input aria-label="Global search" placeholder="Search records" /></div>
+          <form className="admin-header-search" onSubmit={handleGlobalSearch} role="search">
+            <FiSearch aria-hidden="true" />
+            <input
+              aria-label="Global search"
+              placeholder="Search records"
+              value={globalSearch}
+              onChange={(event) => setGlobalSearch(event.target.value)}
+            />
+          </form>
           <div className="admin-header-actions">
             <label className="admin-language-picker" title={language === 'hi' ? 'भाषा बदलें' : 'Change language'}>
               <FiGlobe aria-hidden="true" />

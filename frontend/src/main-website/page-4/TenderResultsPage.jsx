@@ -1,16 +1,34 @@
-import { useEffect } from 'react';
+import { useEffect, useState } from 'react';
 import { FaBullhorn, FaGavel, FaTrophy } from 'react-icons/fa';
-import { useLocation } from 'react-router-dom';
+import { Link, useLocation } from 'react-router-dom';
+import { getTenders } from '../../shared/utils/tenderService';
 import resultsBanner from '../assets/4_result_update.png';
 
 export default function TenderResultsPage() {
   const { hash } = useLocation();
+  const [results, setResults] = useState([]);
+  const [loading, setLoading] = useState(true);
 
   useEffect(() => {
     if (hash === '#latest-notices') {
       document.getElementById('latest-notices')?.scrollIntoView({ block: 'start' });
     }
   }, [hash]);
+
+  useEffect(() => {
+    let active = true;
+    getTenders({ status: 'awarded' })
+      .then((data) => {
+        if (active) setResults(data.results || []);
+      })
+      .catch(() => {
+        if (active) setResults([]);
+      })
+      .finally(() => {
+        if (active) setLoading(false);
+      });
+    return () => { active = false; };
+  }, []);
 
   return (
     <section className="results-notices-section" aria-label="Tender results and latest notices">
@@ -39,7 +57,20 @@ export default function TenderResultsPage() {
                 </tr>
               </thead>
               <tbody>
+                {loading && (
+                  <tr><td className="results-empty-cell" colSpan="4">Loading tender results...</td></tr>
+                )}
+                {!loading && !results.length && (
                   <tr><td className="results-empty-cell" colSpan="4">No tender results are currently published.</td></tr>
+                )}
+                {!loading && results.map((tender) => (
+                  <tr key={tender.id}>
+                    <td><Link to={`/tenders/${tender.id}`}>{tender.tenderNo}</Link></td>
+                    <td>{tender.title}</td>
+                    <td>{tender.organization}</td>
+                    <td>{tender.updated_at ? tender.updated_at.slice(0, 10) : 'Awarded'}</td>
+                  </tr>
+                ))}
               </tbody>
             </table>
           </div>

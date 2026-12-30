@@ -34,7 +34,6 @@ from organisation.models import (
     TenderBOQ,
     TenderAward,
     TechnicalEvaluation,
-    TenderAward,
 )
 from organisation.serializers import (
     BidClarificationSerializer,
@@ -50,9 +49,11 @@ from organisation.boq import (
 from organisation.services import (
     create_supabase_signed_url,
     delete_supabase_private_file,
+    generate_unique_bid_reference,
     upload_supabase_private_file,
 )
 from organisation.views import (
+    StorageUploadFailed,
     cancelled_tender_response,
     validate_owned_file,
     validate_profile_document,
@@ -188,16 +189,36 @@ PUBLIC_TENDER_CATEGORY_FILTERS = {
     'lift amc': Q(work_category__icontains='lift') & (
         Q(work_category__icontains='maintenance') | Q(work_category__icontains='amc')
     ),
+    'lift annual maintenance': Q(work_category__icontains='lift') & (
+        Q(work_category__icontains='maintenance') | Q(work_category__icontains='amc')
+    ),
     'escalator': Q(work_category__icontains='escalator'),
+    'escalator installation': Q(work_category__icontains='escalator') & Q(work_category__icontains='installation'),
+    'escalator maintenance': Q(work_category__icontains='escalator') & Q(work_category__icontains='maintenance'),
     'modernization': Q(work_category__icontains='modern'),
+    'lift modernization': Q(work_category__icontains='modern'),
+    'lift modernisation': Q(work_category__icontains='modern'),
     'safety audit': Q(work_category__icontains='safety') | Q(work_category__icontains='audit'),
+    'safety inspection / audit': Q(work_category__icontains='safety') | Q(work_category__icontains='audit'),
     'spare parts': Q(work_category__icontains='spare'),
+    'lift spare parts': Q(work_category__icontains='spare'),
     'car stacker': Q(work_category__icontains='car') & Q(work_category__icontains='stacker'),
     'scissor lift': Q(work_category__icontains='scissor') & Q(work_category__icontains='lift'),
     'hydraulic lift': Q(work_category__icontains='hydraulic') & Q(work_category__icontains='lift'),
     'moving walk': Q(work_category__icontains='moving walk') | Q(work_category__icontains='travelator'),
     'travelator': Q(work_category__icontains='moving walk') | Q(work_category__icontains='travelator'),
 }
+
+
+def _store_investor_optional_file(upload, prefix):
+    if upload is None:
+        return ''
+    try:
+        stored_path = upload_supabase_private_file(upload, prefix)
+    except (URLError, OSError, TimeoutError, ValueError) as exc:
+        logger.exception('Could not upload Investor file for prefix %s.', prefix)
+        raise StorageUploadFailed() from exc
+    return stored_path or upload
 
 
 class InvestorDashboardView(APIView):
@@ -685,7 +706,8 @@ class PublishedTenderListView(generics.ListAPIView):
                 Q(organisation__organisation_name__icontains=search)
             )
         if category:
-            queryset = queryset.filter(work_category__icontains=category)
+            category_filter = PUBLIC_TENDER_CATEGORY_FILTERS.get(category.strip().casefold())
+            queryset = queryset.filter(category_filter if category_filter is not None else Q(work_category__icontains=category))
         if location:
             queryset = queryset.filter(
                 Q(project_location__icontains=location) |
@@ -917,10 +939,8 @@ class SavedTenderActionView(APIView):
     permission_classes = [permissions.IsAuthenticated, IsInvestorUser]
 
     def post(self, request, tender_id):
-        tender = Tender.objects.filter(pk=tender_id).first()
+        tender = get_public_tender_queryset(investor=request.user).filter(pk=tender_id).first()
         if tender is None:
-            return Response({'detail': 'Tender not found.'}, status=404)
-        if tender.status == Tender.Status.CANCELLED:
             return Response({'detail': 'Tender not found or not currently published.'}, status=404)
         saved, created = InvestorSavedTender.objects.get_or_create(
             investor=request.user,
@@ -1106,10 +1126,13 @@ class InvestorTenderRegistrationPaymentView(APIView):
                 'upi_qr_url': '',
             }
             if configuration.upi_qr_storage_path:
-                config_payload['upi_qr_url'] = create_supabase_signed_url(
-                    configuration.upi_qr_storage_path,
-                    expires_seconds=300,
-                ) or ''
+                try:
+                    config_payload['upi_qr_url'] = create_supabase_signed_url(
+                        configuration.upi_qr_storage_path,
+                        expires_seconds=300,
+                    ) or ''
+                except (URLError, OSError, TimeoutError, ValueError):
+                    logger.exception('Could not generate signed URL for tender registration payment UPI QR.')
         return Response({
             'registration_id': registration.pk,
             'tender': {
@@ -1252,14 +1275,33 @@ class InvestorTenderRegistrationPaymentFileView(APIView):
         stored_file = getattr(registration, field_name)
         if not stored_file:
             return Response({'detail': 'Payment file not uploaded.'}, status=404)
-        signed_url = create_supabase_signed_url(
-            str(stored_file),
-            expires_seconds=300,
-            download=request.query_params.get('download') == '1',
-        )
+        download = request.query_params.get('download') == '1'
+        try:
+            if stored_file.storage.exists(str(stored_file)):
+                return FileResponse(stored_file.open('rb'), as_attachment=download)
+        except (FileNotFoundError, OSError):
+            logger.exception('Could not read local Investor registration payment file.')
+        if not all((
+            settings.SUPABASE_URL,
+            settings.SUPABASE_SERVICE_ROLE_KEY,
+            settings.SUPABASE_STORAGE_BUCKET,
+        )):
+            return Response({
+                'detail': 'Private payment file storage is not configured.',
+                'code': 'document_storage_unavailable',
+            }, status=503)
+        try:
+            signed_url = create_supabase_signed_url(
+                str(stored_file),
+                expires_seconds=300,
+                download=download,
+            )
+        except (URLError, OSError, TimeoutError, ValueError):
+            logger.exception('Could not create a signed URL for an Investor registration payment file.')
+            return Response({'detail': 'Payment file is temporarily unavailable.'}, status=502)
         if signed_url:
             return HttpResponseRedirect(signed_url)
-        return FileResponse(stored_file.open('rb'), as_attachment=request.query_params.get('download') == '1')
+        return Response({'detail': 'Payment file is temporarily unavailable.'}, status=502)
 
 class ApplicationListView(APIView):
     permission_classes = [permissions.IsAuthenticated, IsInvestorUser]
@@ -1678,9 +1720,7 @@ class ApplyTenderView(APIView):
                 original_workbook_path = uploaded_boq.file.name
                 original_workbook_name = uploaded_boq.original_filename or uploaded_boq.title
 
-        bid_reference = f'NLETA/BID/{timezone.now().year}/{Bid.objects.count() + 1:04d}'
-        while Bid.objects.filter(bid_reference=bid_reference).exists():
-            bid_reference = f'NLETA/BID/{timezone.now().year}/{Bid.objects.count() + 1:04d}'
+        bid_reference = generate_unique_bid_reference(Bid)
         bid = Bid.objects.create(
             tender=tender,
             bidder=request.user,
@@ -1843,11 +1883,15 @@ class TechnicalBidView(APIView):
         if uploaded:
             validate_owned_file(uploaded)
         if uploaded:
+            stored_file = _store_investor_optional_file(
+                uploaded,
+                f'organisation/{bid.tender.organisation_id}/bids/{bid.pk}/documents',
+            )
             document = BidDocument.objects.create(
                 bid=bid,
                 title=request.data.get('title') or uploaded.name,
                 category=request.data.get('category') or 'Technical Bid',
-                file=uploaded,
+                file=stored_file,
             )
         else:
             document = None
@@ -2095,11 +2139,10 @@ class InvestorClarificationResponseView(APIView):
         clarification.responded_at = timezone.now()
         clarification.status = BidClarification.Status.RESPONDED
         if response_attachment:
-            stored_path = upload_supabase_private_file(
+            clarification.response_attachment = _store_investor_optional_file(
                 response_attachment,
                 f'organisation/{clarification.bid.tender.organisation_id}/bids/{clarification.bid_id}/clarifications/responses',
             )
-            clarification.response_attachment = stored_path or response_attachment
         clarification.save(update_fields=['response', 'responded_by', 'responded_at', 'status'])
         if response_attachment:
             clarification.save(update_fields=['response_attachment'])
@@ -2416,12 +2459,16 @@ class InvestorSupportView(APIView):
         uploaded = request.FILES.get('attachment')
         if uploaded:
             validate_owned_file(uploaded)
+        stored_attachment = _store_investor_optional_file(
+            uploaded,
+            f'investor/{request.user.pk}/support',
+        )
         ticket = InvestorSupportTicket.objects.create(
             investor=request.user,
             category=category,
             subject=subject,
             description=description,
-            attachment=uploaded,
+            attachment=stored_attachment,
         )
         return Response({
             'id': ticket.id,
