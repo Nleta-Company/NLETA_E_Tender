@@ -1,7 +1,11 @@
 import { useEffect, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
-import { FiDownload, FiFileText } from 'react-icons/fi';
-import { organisationGet } from '../../shared/auth/organisationApi';
+import { FiDownload, FiEye, FiFileText } from 'react-icons/fi';
+import { organisationDownload, organisationGet } from '../../shared/auth/organisationApi';
+import {
+  buildAttachmentFilename,
+  triggerBlobDownload,
+} from '../../shared/utils/tenderDocuments';
 
 const tenderSections = [
   {
@@ -200,17 +204,33 @@ function TenderEquipment({ equipment }) {
   );
 }
 
-function TenderAttachments({ attachments }) {
+function TenderAttachments({ tender, attachments, onDownload, downloadingId }) {
   if (!attachments?.length) return null;
   return (
     <section className="organisation-tender-print-section">
-      <h2>Attachments</h2>
+      <h2>Uploaded Tender Documents</h2>
       <ul className="organisation-tender-print-attachments">
         {attachments.map((attachment) => (
           <li key={attachment.id}>
             <strong>{attachment.title}</strong>
             {attachment.category && <span>{attachment.category}</span>}
             {attachment.uploaded_at && <span>Uploaded {formatTenderDate(attachment.uploaded_at)}</span>}
+            <span className="organisation-tender-print-attachment-actions">
+              <Link
+                className="organisation-secondary-action"
+                to={`/organisation/tenders/${tender.id}/document?attachment=${attachment.id}`}
+              >
+                <FiEye aria-hidden="true" /> View
+              </Link>
+              <button
+                type="button"
+                className="organisation-secondary-action"
+                disabled={downloadingId === attachment.id}
+                onClick={() => onDownload(attachment)}
+              >
+                <FiDownload aria-hidden="true" /> {downloadingId === attachment.id ? 'Downloading…' : 'Download'}
+              </button>
+            </span>
           </li>
         ))}
       </ul>
@@ -223,6 +243,22 @@ export default function TenderPrintPage() {
   const [tender, setTender] = useState(null);
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState('');
+  const [downloadingId, setDownloadingId] = useState(null);
+
+  async function handleDownloadAttachment(attachment) {
+    if (!tender || downloadingId) return;
+    setDownloadingId(attachment.id);
+    try {
+      const blob = await organisationDownload(
+        `/organisation/tenders/${tender.id}/document/?attachment_id=${attachment.id}&download=1`,
+      );
+      triggerBlobDownload(blob, buildAttachmentFilename(tender, attachment));
+    } catch (downloadError) {
+      setError(downloadError.response?.data?.detail || 'Could not download this tender document.');
+    } finally {
+      setDownloadingId(null);
+    }
+  }
 
   useEffect(() => {
     let active = true;
@@ -271,7 +307,12 @@ export default function TenderPrintPage() {
             </section>
           ))}
           <TenderEquipment equipment={tender.equipment} />
-          <TenderAttachments attachments={tender.attachments} />
+          <TenderAttachments
+            tender={tender}
+            attachments={tender.attachments}
+            onDownload={handleDownloadAttachment}
+            downloadingId={downloadingId}
+          />
         </article>
       ) : null}
     </div>

@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { FiAlertCircle, FiBriefcase, FiCheckCircle, FiClock, FiDownload, FiEye, FiFileText, FiFilter, FiShield, FiTrash2, FiUpload, FiX } from 'react-icons/fi';
 import {
@@ -13,6 +13,8 @@ import { useAuth } from '../../shared/auth/AuthContext';
 import { apiFileUrl } from '../../config/env';
 import CopyableValue from '../../shared/components/CopyableValue';
 import BOQSheet from '../../shared/components/BOQSheet';
+import UploadedBOQModal from '../../shared/components/UploadedBOQModal';
+import { findBoqAttachment, findNitAttachment } from '../../shared/utils/tenderDocuments';
 import ProfileAvatar from '../../shared/components/ProfileAvatar';
 import MandatoryDocumentsModal from '../components/MandatoryDocumentsModal';
 
@@ -872,6 +874,7 @@ export function MyTendersPage() {
   const [loadError, setLoadError] = useState('');
   const [isLoading, setIsLoading] = useState(true);
   const [selectedBOQ, setSelectedBOQ] = useState(null);
+  const [selectedUploadedBOQ, setSelectedUploadedBOQ] = useState(null);
   const [boqSheet, setBoqSheet] = useState(null);
   const [boqLoading, setBoqLoading] = useState(false);
   const [boqLoadError, setBoqLoadError] = useState('');
@@ -900,7 +903,8 @@ export function MyTendersPage() {
       .finally(() => { if (active) setIsLoading(false); });
     return () => { active = false; };
   }, []);
-  async function openBOQ(tender) {
+  async function openInteractiveBOQ(tender) {
+    setSelectedUploadedBOQ(null);
     setSelectedBOQ(tender);
     setBoqSheet(null);
     setBoqLoading(true);
@@ -915,6 +919,21 @@ export function MyTendersPage() {
       setBoqLoading(false);
     }
   }
+  async function openBOQ(tender) {
+    const uploadedBoq = findBoqAttachment(tender.attachments || []);
+    if (uploadedBoq) {
+      setSelectedBOQ(null);
+      setSelectedUploadedBOQ({ tender, attachment: uploadedBoq });
+      return;
+    }
+    await openInteractiveBOQ(tender);
+  }
+  const loadUploadedBOQ = useCallback(() => {
+    if (!selectedUploadedBOQ) return Promise.resolve(new Blob());
+    return organisationDownload(
+      `/organisation/tenders/${selectedUploadedBOQ.tender.id}/document/?attachment_id=${selectedUploadedBOQ.attachment.id}`,
+    );
+  }, [selectedUploadedBOQ]);
   async function downloadSelectedBOQ() {
     if (!selectedBOQ) return;
     setBoqDownloading(true);
@@ -976,6 +995,12 @@ export function MyTendersPage() {
               || String(tender.status || 'Unknown').replaceAll('_', ' ');
             const canPay = ['awaiting_payment', 'payment_rejected', 'resubmission_required'].includes(tender.status);
             const actionLabel = tender.status === 'awaiting_payment' ? 'View fee status' : 'Resubmit Proof';
+            const attachments = tender.attachments || [];
+            const nitAttachment = findNitAttachment(attachments);
+            const uploadedBoq = findBoqAttachment(attachments);
+            const viewPdfTarget = nitAttachment
+              ? `/organisation/tenders/${tender.id}/document?doc=nit`
+              : `/organisation/tenders/${tender.id}/print`;
             return (
               <article
                 className="organisation-tender-card"
@@ -1005,13 +1030,13 @@ export function MyTendersPage() {
                 )}
                 <div className="organisation-tender-card-actions">
                   <div className="organisation-tender-document-actions">
-                    <Link className="organisation-secondary-action" to={`/organisation/tenders/${tender.id}/print`}>
+                    <Link className="organisation-secondary-action" to={viewPdfTarget}>
                       <FiEye aria-hidden="true" /> View PDF
                     </Link>
-                    <Link className="organisation-secondary-action" to={`/organisation/tenders/${tender.id}/document`}>
+                    <Link className="organisation-secondary-action" to={`/organisation/tenders/${tender.id}/document?doc=tender_document`}>
                       <FiFileText aria-hidden="true" /> Tender Document
                     </Link>
-                    {tender.boq && (
+                    {(uploadedBoq || tender.boq) && (
                       <button
                         type="button"
                         className="organisation-secondary-action organisation-tender-boq-button"
@@ -1038,6 +1063,14 @@ export function MyTendersPage() {
           <span>{loadError ? 'Refresh the page to try loading your tenders again.' : liveRows.length ? 'Try another status filter.' : 'Create your first tender to start the payment and approval process.'}</span>
           {!liveRows.length && !loadError && <Link className="organisation-primary-action" to="/organisation/tenders/create">Create New Tender</Link>}
         </div>
+      )}
+      {selectedUploadedBOQ && (
+        <UploadedBOQModal
+          tender={selectedUploadedBOQ.tender}
+          attachment={selectedUploadedBOQ.attachment}
+          loadBlob={loadUploadedBOQ}
+          onClose={() => setSelectedUploadedBOQ(null)}
+        />
       )}
       {selectedBOQ && (
         <BOQSheet

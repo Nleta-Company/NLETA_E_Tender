@@ -3,6 +3,7 @@ from types import SimpleNamespace
 from datetime import date
 from unittest.mock import patch
 
+from django.core.files.uploadedfile import SimpleUploadedFile
 from django.test import TestCase, override_settings
 from django.utils import timezone
 from rest_framework.test import APIClient
@@ -12,6 +13,7 @@ from organisation.models import (
     Corrigendum,
     OrganisationProfile,
     Tender,
+    TenderAttachment,
     TenderDocumentVersion,
 )
 from organisation.tender_documents import (
@@ -210,3 +212,58 @@ class TenderDocumentTests(TestCase):
         self.assertTrue(TenderDocumentVersion.objects.filter(tender=self.tender).exists())
         upload_pdf.assert_called_once()
         read_pdf.assert_called_once()
+
+    def test_uploaded_tender_attachments_are_served_by_organisation_and_investor_document_endpoints(self):
+        nit = TenderAttachment.objects.create(
+            tender=self.tender,
+            title='Notice Inviting Tender (NIT)',
+            category='NIT',
+            file=SimpleUploadedFile('nit.pdf', b'%PDF-uploaded-nit', content_type='application/pdf'),
+        )
+        tender_doc = TenderAttachment.objects.create(
+            tender=self.tender,
+            title='Tender Document / Terms & Conditions',
+            category='Tender Document',
+            file=SimpleUploadedFile('tender-doc.pdf', b'%PDF-uploaded-tender-doc', content_type='application/pdf'),
+        )
+        boq_doc = TenderAttachment.objects.create(
+            tender=self.tender,
+            title='Bill of Quantities (BOQ) / Price Schedule',
+            category='BOQ',
+            file=SimpleUploadedFile('boq.pdf', b'%PDF-uploaded-boq', content_type='application/pdf'),
+        )
+
+        owner_client = APIClient()
+        owner_client.force_authenticate(user=self.owner)
+        investor_client = APIClient()
+        investor_client.force_authenticate(user=self.investor)
+
+        self.assertEqual(owner_client.get(f'/api/organisation/tenders/{self.tender.pk}/document/').content, b'%PDF-uploaded-tender-doc')
+        self.assertEqual(owner_client.get(f'/api/organisation/tenders/{self.tender.pk}/document/?doc=nit').content, b'%PDF-uploaded-nit')
+        self.assertEqual(owner_client.get(f'/api/organisation/tenders/{self.tender.pk}/document/?doc=boq').content, b'%PDF-uploaded-boq')
+        self.assertEqual(
+            owner_client.get(f'/api/organisation/tenders/{self.tender.pk}/document/?attachment_id={nit.pk}').content,
+            b'%PDF-uploaded-nit',
+        )
+        self.assertEqual(investor_client.get(f'/api/investor/tenders/{self.tender.pk}/document/').status_code, 404)
+
+        self.tender.status = Tender.Status.PUBLISHED
+        self.tender.save(update_fields=['status'])
+
+        inv_doc = investor_client.get(f'/api/investor/tenders/{self.tender.pk}/document/')
+        self.assertEqual(inv_doc.status_code, 200)
+        self.assertEqual(inv_doc.content, b'%PDF-uploaded-tender-doc')
+        self.assertEqual(investor_client.get(f'/api/investor/tenders/{self.tender.pk}/document/?doc=boq').content, b'%PDF-uploaded-boq')
+        self.assertEqual(
+            investor_client.get(f'/api/investor/tenders/{self.tender.pk}/document/?attachment_id={nit.pk}').content,
+            b'%PDF-uploaded-nit',
+        )
+
+        detail = investor_client.get(f'/api/investor/tenders/{self.tender.pk}/')
+        self.assertEqual(detail.status_code, 200)
+        self.assertEqual([item['id'] for item in detail.data['attachments']], [nit.pk, tender_doc.pk, boq_doc.pk])
+        self.assertTrue(all(item['is_pdf'] and item['file_extension'] == '.pdf' for item in detail.data['attachments']))
+
+        listed = investor_client.get('/api/investor/tenders/')
+        self.assertEqual(listed.status_code, 200)
+        self.assertEqual([item['id'] for item in listed.data[0]['attachments']], [nit.pk, tender_doc.pk, boq_doc.pk])

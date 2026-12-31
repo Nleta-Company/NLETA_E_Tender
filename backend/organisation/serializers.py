@@ -1,5 +1,6 @@
 import mimetypes
 from decimal import Decimal, InvalidOperation
+from pathlib import PurePath
 from typing import Any
 
 from rest_framework import serializers
@@ -199,11 +200,24 @@ class TenderBOQSerializer(serializers.ModelSerializer):
 class TenderAttachmentSerializer(serializers.ModelSerializer):
     preview_url = serializers.SerializerMethodField()
     download_url = serializers.SerializerMethodField()
+    file_extension = serializers.SerializerMethodField()
+    is_pdf = serializers.SerializerMethodField()
 
     class Meta:
         model = TenderAttachment
-        fields = ['id', 'title', 'category', 'file', 'uploaded_at', 'preview_url', 'download_url']
-        read_only_fields = ['id', 'uploaded_at']
+        fields = [
+            'id', 'title', 'category', 'file', 'file_extension', 'is_pdf',
+            'uploaded_at', 'preview_url', 'download_url',
+        ]
+        read_only_fields = ['id', 'file_extension', 'is_pdf', 'uploaded_at']
+
+    def get_file_extension(self, obj):
+        if not obj.file:
+            return ''
+        return PurePath(str(obj.file.name).replace('\\', '/')).suffix.lower()
+
+    def get_is_pdf(self, obj):
+        return self.get_file_extension(obj) == '.pdf'
 
     def get_preview_url(self, obj):
         return self._file_url(obj, inline=True)
@@ -228,7 +242,7 @@ class TenderAttachmentSerializer(serializers.ModelSerializer):
 
 class TenderSerializer(serializers.ModelSerializer):
     equipment = TenderEquipmentSerializer(many=True, required=False)
-    attachments = TenderAttachmentSerializer(many=True, read_only=True)
+    attachments = serializers.SerializerMethodField()
     boq = serializers.SerializerMethodField()
     bid_count = serializers.SerializerMethodField()
 
@@ -238,6 +252,10 @@ class TenderSerializer(serializers.ModelSerializer):
         read_only_fields = [
             'id', 'organisation', 'created_by', 'tender_reference', 'status', 'created_at', 'updated_at',
         ]
+
+    def get_attachments(self, obj):
+        ordered = sorted(obj.attachments.all(), key=lambda item: item.pk)
+        return TenderAttachmentSerializer(ordered, many=True, context=self.context).data
 
     def get_bid_count(self, obj):
         return obj.bids.count()

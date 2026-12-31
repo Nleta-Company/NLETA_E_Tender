@@ -732,6 +732,7 @@
 .organisation-tender-print-equipment h3 { margin: 0 0 12px; color: #344a63; font-size: 15px; }
 .organisation-tender-print-attachments { display: grid; gap: 8px; margin: 0; padding-left: 20px; color: #344a63; }
 .organisation-tender-print-attachments li span { margin-left: 8px; color: #718198; }
+.organisation-tender-print-attachment-actions { display: inline-flex; flex-wrap: wrap; gap: 8px; margin-left: 10px; vertical-align: middle; }
 .organisation-tender-print-loading { padding: 40px; color: #60738b; text-align: center; }
 .organisation-tender-print-error { padding: 20px; border: 1px solid #e2bdb8; border-radius: 8px; background: #fff8f7; color: #8d342b; }
 .organisation-bank-details { display: grid; gap: 8px; margin: 0 14px 14px; padding: 14px; border: 1px solid #d7e2ef; border-radius: 4px; background: #fff; }

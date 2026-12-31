@@ -1,11 +1,17 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useLocation, useNavigate, useParams } from 'react-router-dom';
-import { FiCheckCircle, FiChevronLeft, FiChevronRight, FiUpload } from 'react-icons/fi';
+import { FiCheckCircle, FiChevronLeft, FiChevronRight, FiDownload, FiEye, FiUpload } from 'react-icons/fi';
 import { investorDelete, investorDownload, investorGet, investorPatch, investorPost, investorUpload } from '../services/investorApi';
 import BOQSheet from '../../shared/components/BOQSheet';
+import UploadedBOQModal from '../../shared/components/UploadedBOQModal';
+import {
+  buildAttachmentFilename,
+  findBoqAttachment,
+  triggerBlobDownload,
+} from '../../shared/utils/tenderDocuments';
 import { createBoqDraft } from '../../shared/utils/boqDraft';
 
-const STEPS = ['Application details', 'Financial offer', 'Review & submit'];
+const STEPS = ['Details & mandatory docs', 'Download & upload BOQ', 'Review & submit'];
 
 function formatApiErrorMessage(value, path = '') {
   if (typeof value === 'string') {
@@ -66,6 +72,17 @@ const REQUIREMENT_FIELDS = [
 ];
 
 const BOQ_UPLOAD_CATEGORY = 'financial_boq';
+const BOQ_ACCEPT = '.pdf,.xls,.xlsx,.doc,.docx,.csv,application/pdf,application/vnd.ms-excel,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
+const STANDARD_BID_DOCUMENT_SLOTS = [
+  {
+    category: 'Technical Proposal / Bid Document',
+    hint: 'Optional · Upload signed technical compliance / NIT acceptance if applicable',
+  },
+  {
+    category: 'Eligibility & Experience Proof',
+    hint: 'Optional · Work orders, experience certificates or licences supporting your bid',
+  },
+];
 const ADDITIONAL_DOCUMENT_CATEGORY = 'additional_document';
 const DOCUMENT_ACCEPT = '.pdf,.jpg,.jpeg,.png,.doc,.docx,.xls,.xlsx,.csv';
 const VERIFICATION_STATUS_LABELS = {
@@ -117,6 +134,9 @@ export default function InvestorApplicationPage() {
   const [submitting, setSubmitting] = useState(false);
   const [downloadingBOQ, setDownloadingBOQ] = useState(false);
   const [boqDownloadError, setBoqDownloadError] = useState('');
+  const [downloadingAttachmentId, setDownloadingAttachmentId] = useState(null);
+  const [showUploadedBOQ, setShowUploadedBOQ] = useState(false);
+  const [uploadingCompanyDocType, setUploadingCompanyDocType] = useState('');
   const [error, setError] = useState('');
   const [draftSaveFailed, setDraftSaveFailed] = useState(false);
   const ready = useRef(false);
@@ -174,6 +194,12 @@ export default function InvestorApplicationPage() {
             .filter(([field]) => nextTenderData.tender?.[field])
             .map(([field]) => field),
         );
+        const hasSavedUploadedBoqDoc = (draft.documents || []).some(
+          (document) => document.category === BOQ_UPLOAD_CATEGORY,
+        );
+        const tenderHasBoq = Boolean(
+          nextTenderData.boq || findBoqAttachment(nextTenderData.attachments || []),
+        );
         setFormData({
           declarations: Object.fromEntries(
             Object.entries(draft.data?.declarations || {}).filter(([field, value]) => (
@@ -181,9 +207,11 @@ export default function InvestorApplicationPage() {
             )),
           ),
           terms_accepted: draft.data?.terms_accepted === true,
-          ...(nextTenderData.boq ? {
-            boq: createBoqDraft(nextTenderData.boq, draft.data?.boq),
-            boq_submission_method: draft.data?.boq_submission_method || 'portal',
+          ...(tenderHasBoq ? {
+            boq_submission_method: 'upload',
+            ...(hasSavedUploadedBoqDoc && draft.data?.boq
+              ? { boq: createBoqDraft(nextTenderData.boq, draft.data.boq) }
+              : {}),
           } : {}),
         });
         setDocuments(draft.documents || []);
@@ -219,6 +247,29 @@ export default function InvestorApplicationPage() {
   }, [formData, saveDraft]);
 
   const tender = tenderData?.tender;
+  const uploadedOrgBoq = findBoqAttachment(tenderData?.attachments || []);
+  const loadUploadedOrgBOQ = useCallback(() => {
+    if (!uploadedOrgBoq) return Promise.resolve(new Blob());
+    return investorDownload(
+      `/investor/tenders/${tenderId}/document/?attachment_id=${uploadedOrgBoq.id}`,
+    );
+  }, [tenderId, uploadedOrgBoq]);
+
+  async function downloadOrgAttachment(attachment) {
+    if (downloadingAttachmentId) return;
+    setDownloadingAttachmentId(attachment.id);
+    setError('');
+    try {
+      const blob = await investorDownload(
+        `/investor/tenders/${tenderId}/document/?attachment_id=${attachment.id}&download=1`,
+      );
+      triggerBlobDownload(blob, buildAttachmentFilename(tender, attachment));
+    } catch (downloadError) {
+      setError(downloadError.response?.data?.detail || 'Could not download this tender document.');
+    } finally {
+      setDownloadingAttachmentId(null);
+    }
+  }
   const requirements = useMemo(
     () => REQUIREMENT_FIELDS.filter(([field]) => tender?.[field]),
     [tender],
@@ -255,11 +306,9 @@ export default function InvestorApplicationPage() {
       return;
     }
     if (nextStep > step && step === 1 && !canContinueBoq) {
-      setError(formData.boq_submission_method === 'upload'
-        ? uploadedBoqPresent
-          ? 'The uploaded workbook has a blank or zero bidder rate. Complete every item rate before applying.'
-          : 'Upload the NLETA BOQ workbook before continuing.'
-        : 'Enter a bidder rate greater than zero for every BOQ item before continuing.');
+      setError(uploadedNletaRatesIncomplete
+        ? 'The uploaded NLETA workbook has blank or zero bidder rates. Complete every item rate and upload it again.'
+        : 'Download the tender BOQ, fill it offline, and upload your completed BOQ file before continuing.');
       return;
     }
     try {
@@ -268,6 +317,26 @@ export default function InvestorApplicationPage() {
       window.scrollTo({ top: 0, behavior: 'smooth' });
     } catch {
       // Keep the investor on this step until the draft is saved.
+    }
+  }
+
+  async function uploadCompanyRequiredDocument(requirement, file) {
+    setError('');
+    setUploadingCompanyDocType(requirement.document_type);
+    const form = new FormData();
+    form.append('document_type', requirement.document_type);
+    form.append('title', requirement.title);
+    form.append('file', file);
+    try {
+      await investorUpload('/investor/documents/', form);
+      const refreshedProfile = await investorGet('/investor/profile/');
+      setProfile(refreshedProfile);
+      return true;
+    } catch (uploadError) {
+      setError(getApiResponseMessage(uploadError) || `Could not upload ${requirement.title}.`);
+      return false;
+    } finally {
+      setUploadingCompanyDocType('');
     }
   }
 
@@ -286,12 +355,16 @@ export default function InvestorApplicationPage() {
       setDocuments((current) => saved.is_additional
         ? [...current, saved]
         : [...current.filter((item) => item.category !== category), saved]);
-      if (category === BOQ_UPLOAD_CATEGORY && saved.boq) {
-        setFormData((current) => ({
-          ...current,
-          boq: createBoqDraft(tenderData?.boq, saved.boq),
-          boq_submission_method: 'upload',
-        }));
+      if (category === BOQ_UPLOAD_CATEGORY) {
+        setFormData((current) => {
+          const next = { ...current, boq_submission_method: 'upload' };
+          if (saved.boq && tenderData?.boq) {
+            next.boq = createBoqDraft(tenderData.boq, saved.boq);
+          } else {
+            delete next.boq;
+          }
+          return next;
+        });
       }
       return true;
     } catch (uploadError) {
@@ -318,18 +391,23 @@ export default function InvestorApplicationPage() {
         `/investor/tenders/${tenderId}/application-draft/documents/${document.id}/`,
       );
       setDocuments((current) => current.filter((item) => item.id !== document.id));
+      if (document.category === BOQ_UPLOAD_CATEGORY) {
+        setFormData((current) => {
+          const next = { ...current };
+          delete next.boq;
+          if (tenderHasBoq) {
+            next.boq_submission_method = 'upload';
+          } else {
+            delete next.boq_submission_method;
+          }
+          return next;
+        });
+      }
       return true;
     } catch (deleteError) {
       setError(deleteError.response?.data?.detail || 'Could not remove this document.');
       return false;
     }
-  }
-
-  async function changeBoqMethod(method) {
-    const uploadedBoq = documents.find((document) => document.category === BOQ_UPLOAD_CATEGORY);
-    if (method === 'portal' && uploadedBoq && !(await removeDocument(uploadedBoq))) return;
-    setError('');
-    setFormData((current) => ({ ...current, boq_submission_method: method }));
   }
 
   async function submitApplication() {
@@ -364,39 +442,20 @@ export default function InvestorApplicationPage() {
     setDownloadingBOQ(true);
     setBoqDownloadError('');
     try {
-      const file = await investorDownload(`/investor/tenders/${tenderId}/boq/download/`);
-      const url = URL.createObjectURL(file);
-      const link = document.createElement('a');
-      link.href = url;
-      link.download = `${tender.tender_reference || tenderId}-BOQ.xlsx`;
-      document.body.append(link);
-      link.click();
-      link.remove();
-      window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+      if (uploadedOrgBoq) {
+        const file = await investorDownload(
+          `/investor/tenders/${tenderId}/document/?attachment_id=${uploadedOrgBoq.id}&download=1`,
+        );
+        triggerBlobDownload(file, buildAttachmentFilename(tender, uploadedOrgBoq));
+      } else {
+        const file = await investorDownload(`/investor/tenders/${tenderId}/boq/download/`);
+        triggerBlobDownload(file, `${tender.tender_reference || tenderId}-BOQ.xlsx`);
+      }
     } catch (downloadError) {
       setBoqDownloadError(downloadError.response?.data?.detail || 'Could not download the BOQ. Please try again.');
     } finally {
       setDownloadingBOQ(false);
     }
-  }
-
-  async function openBOQEditor() {
-    if (saveTimer.current !== null) {
-      window.clearTimeout(saveTimer.current);
-      saveTimer.current = null;
-    }
-    try {
-      await saveDraft(formData);
-    } catch (saveError) {
-      setError(getApplicationRequestError(saveError, 'draft'));
-      return;
-    }
-    navigate(`/investor/tenders/${tenderId}/boq/edit`, {
-      state: {
-        returnTo: location.pathname,
-        returnState: location.state,
-      },
-    });
   }
 
   if (loading) {
@@ -446,28 +505,24 @@ export default function InvestorApplicationPage() {
     documents.filter((document) => !document.is_additional).map((document) => document.category),
   );
   const missingDocuments = requiredDocuments.filter((category) => !requiredUploadedCategories.has(category));
-  const bidderRatesComplete = !tenderData.boq || (
-    formData.boq?.items?.length === tenderData.boq.items.length
-    && formData.boq.items.every((item) => Number(item.bidder_rate) > 0)
+  const tenderHasBoq = Boolean(uploadedOrgBoq || tenderData.boq);
+  const uploadedBoqDoc = documents.find((document) => document.category === BOQ_UPLOAD_CATEGORY) || null;
+  const uploadedBoqPresent = Boolean(uploadedBoqDoc);
+  const uploadedNletaRatesIncomplete = Boolean(
+    uploadedBoqPresent
+    && formData.boq?.items?.length
+    && !formData.boq.items.every((item) => Number(item.bidder_rate) > 0),
   );
-  const uploadedBoqPresent = uploadedCategories.has(BOQ_UPLOAD_CATEGORY);
-  const canSubmitBoq = !tenderData.boq || (
-    bidderRatesComplete
-    && (formData.boq_submission_method !== 'upload' || uploadedBoqPresent)
-  );
-  const canContinueBoq = !tenderData.boq || (
-    formData.boq_submission_method === 'upload'
-      ? uploadedBoqPresent
-      : bidderRatesComplete
-  );
-  const requiredCompanyDocumentsUploaded = Array.isArray(profile.required_documents)
-    && profile.required_documents.length > 0
-    && profile.required_documents.every((document) => Boolean(document.document_id));
-  const companyProfileComplete = !profile.missing_company_information?.length
-    && requiredCompanyDocumentsUploaded;
+  const canSubmitBoq = !tenderHasBoq || (uploadedBoqPresent && !uploadedNletaRatesIncomplete);
+  const canContinueBoq = canSubmitBoq;
+  const companyMissingFields = profile.missing_company_information || [];
+  const companyRequiredDocs = Array.isArray(profile.required_documents) ? profile.required_documents : [];
+  const missingCompanyDocs = companyRequiredDocs.filter((document) => !document.document_id);
+  const requiredCompanyDocumentsUploaded = companyRequiredDocs.length > 0 && missingCompanyDocs.length === 0;
+  const companyProfileComplete = companyMissingFields.length === 0 && requiredCompanyDocumentsUploaded;
   const verificationStatusLabel = VERIFICATION_STATUS_LABELS[profile.verification_status]
     || 'Not submitted';
-  const profileBlockMessage = 'Complete the required company information and upload all required company documents before applying.';
+  const profileBlockMessage = 'Complete the required company details and upload all mandatory company documents before final submission.';
   const detailsComplete = canSubmitDeclarations && missingDocuments.length === 0;
   const stepComplete = [
     detailsComplete,
@@ -530,19 +585,58 @@ export default function InvestorApplicationPage() {
 
       {step === 0 && (
         <div className="investor-application-content">
-          <Panel title="Company profile">
+          <Panel title="Company profile & mandatory company documents">
             <div className="investor-application-summary-grid">
               <div><span>Company</span><strong>{profile.legal_company_name || 'Not completed'}</strong></div>
               <div><span>Admin verification</span><strong>{verificationStatusLabel}</strong></div>
               <div><span>Profile completion</span><strong>{profile.completion_percentage ?? 0}%</strong></div>
             </div>
-            {!companyProfileComplete ? (
-              <p className="investor-application-note">
-                {profileBlockMessage} <Link to="/investor/profile">Review profile</Link>
-              </p>
-            ) : (
-              <p className="investor-application-note">Admin verification status is shared with evaluators and does not block submission.</p>
+            {companyMissingFields.length > 0 && (
+              <div className="investor-application-note investor-application-note--error">
+                <strong>Missing company profile details ({companyMissingFields.length}):</strong>{' '}
+                {companyMissingFields.map((item) => item.label).join(', ')}.{' '}
+                <Link to="/investor/profile">Complete Company Profile</Link>
+              </div>
             )}
+            <div style={{ marginTop: '12px' }}>
+              <p className="investor-application-note">
+                Upload all mandatory company KYC documents below if not already uploaded on your Company Profile. Admin verification does not block application submission once all mandatory files and fields are complete.
+              </p>
+              {companyRequiredDocs.map((reqDoc) => {
+                const uploaded = Boolean(reqDoc.document_id);
+                const busyThisDoc = uploadingCompanyDocType === reqDoc.document_type;
+                return (
+                  <div className="investor-application-upload-card" key={reqDoc.document_type}>
+                    <div>
+                      <strong>
+                        {reqDoc.title}
+                        <span className="investor-required-mark" aria-hidden="true"> *</span>
+                      </strong>
+                      <small>
+                        {uploaded
+                          ? `Uploaded: ${reqDoc.file_name} (${String(reqDoc.status || 'pending').replaceAll('_', ' ')})`
+                          : 'Mandatory · Not uploaded'}
+                      </small>
+                    </div>
+                    <label className="investor-secondary-action">
+                      <FiUpload aria-hidden="true" />
+                      {busyThisDoc ? 'Uploading…' : uploaded ? 'Replace file' : 'Upload file'}
+                      <input
+                        type="file"
+                        accept=".pdf,.jpg,.jpeg,.png,application/pdf,image/jpeg,image/png"
+                        aria-label={`Upload mandatory ${reqDoc.title}`}
+                        disabled={Boolean(uploadingCompanyDocType) || Boolean(uploadingCategory) || saving || submitting}
+                        onChange={(event) => {
+                          const file = event.target.files?.[0];
+                          if (file) uploadCompanyRequiredDocument(reqDoc, file);
+                          event.target.value = '';
+                        }}
+                      />
+                    </label>
+                  </div>
+                );
+              })}
+            </div>
           </Panel>
           <Panel title="Tender conditions">
             <div className="investor-application-summary-grid">
@@ -574,6 +668,31 @@ export default function InvestorApplicationPage() {
             ].filter(([, value]) => value).map(([label, value]) => (
               <div className="investor-condition" key={label}><h4>{label}</h4><p style={{ whiteSpace: 'pre-line' }}>{value}</p></div>
             ))}
+            {tenderData.attachments?.length > 0 && (
+              <div className="investor-condition">
+                <h4>Uploaded tender documents</h4>
+                {tenderData.attachments.map((item) => (
+                  <div key={item.id} style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '8px', marginBottom: '6px' }}>
+                    <span>{item.title}</span>
+                    <Link
+                      className="investor-secondary-action"
+                      to={`/investor/tenders/${tenderId}/document?attachment=${item.id}`}
+                      state={{ returnTo: `/investor/tenders/${tenderId}/apply` }}
+                    >
+                      <FiEye aria-hidden="true" /> View
+                    </Link>
+                    <button
+                      type="button"
+                      className="investor-secondary-action"
+                      disabled={downloadingAttachmentId === item.id}
+                      onClick={() => downloadOrgAttachment(item)}
+                    >
+                      <FiDownload aria-hidden="true" /> {downloadingAttachmentId === item.id ? 'Downloading…' : 'Download'}
+                    </button>
+                  </div>
+                ))}
+              </div>
+            )}
           </Panel>
         <Panel title="Eligibility confirmations">
           <p className="investor-application-note">Confirm each listed requirement. These answers will be submitted with your application.</p>
@@ -593,9 +712,13 @@ export default function InvestorApplicationPage() {
             </p>
           )}
         </Panel>
-        <Panel title="Required documents">
-          <p className="investor-application-note">Upload each document requested for this tender. Required documents must be uploaded before you can continue.</p>
-          {requiredDocuments.length ? requiredDocuments.map((category) => {
+        <Panel title="Tender bid documents">
+          <p className="investor-application-note">
+            {requiredDocuments.length
+              ? 'Upload each mandatory document requested for this tender before continuing.'
+              : 'Upload supporting technical / eligibility bid documents to accompany your application (your filled BOQ is uploaded in the next step).'}
+          </p>
+          {requiredDocuments.map((category) => {
             const existing = documents.find((document) => (
               !document.is_additional && document.category === category
             ));
@@ -603,7 +726,7 @@ export default function InvestorApplicationPage() {
               <div className="investor-application-upload-card" key={category}>
                 <div>
                   <strong>{category}<span className="investor-required-mark" aria-hidden="true"> *</span></strong>
-                  <small>{existing ? `Uploaded: ${existing.filename}` : 'Required · Not uploaded'}</small>
+                  <small>{existing ? `Uploaded: ${existing.filename}` : 'Mandatory · Not uploaded'}</small>
                 </div>
                 <label className="investor-secondary-action">
                   <FiUpload aria-hidden="true" />
@@ -633,7 +756,47 @@ export default function InvestorApplicationPage() {
                 )}
               </div>
             );
-          }) : <p>No tender-specific documents were requested.</p>}
+          })}
+          {STANDARD_BID_DOCUMENT_SLOTS.filter(
+            (slot) => !requiredDocuments.includes(slot.category),
+          ).map((slot) => {
+            const existing = documents.find((document) => (
+              !document.is_additional && document.category === slot.category
+            ));
+            return (
+              <div className="investor-application-upload-card" key={slot.category}>
+                <div>
+                  <strong>{slot.category}</strong>
+                  <small>{existing ? `Uploaded: ${existing.filename}` : slot.hint}</small>
+                </div>
+                <label className="investor-secondary-action">
+                  <FiUpload aria-hidden="true" />
+                  {uploadingCategory === slot.category ? 'Uploading…' : existing ? 'Replace file' : 'Choose file'}
+                  <input
+                    type="file"
+                    accept={DOCUMENT_ACCEPT}
+                    aria-label={`Upload ${slot.category}`}
+                    disabled={Boolean(uploadingCategory) || saving || submitting}
+                    onChange={(event) => {
+                      const file = event.target.files?.[0];
+                      if (file) uploadDocument(slot.category, file);
+                      event.target.value = '';
+                    }}
+                  />
+                </label>
+                {existing && (
+                  <button
+                    type="button"
+                    className="investor-application-remove"
+                    disabled={Boolean(uploadingCategory) || saving || submitting}
+                    onClick={() => removeDocument(existing)}
+                  >
+                    Remove
+                  </button>
+                )}
+              </div>
+            );
+          })}
           {missingDocuments.length > 0 && (
             <p className="investor-application-note investor-application-note--error" role="alert">
               Still required: {missingDocuments.join(', ')}.
@@ -678,104 +841,108 @@ export default function InvestorApplicationPage() {
       )}
 
       {step === 1 && (
-        <Panel title="Financial offer">
+        <Panel title="Download & Upload BOQ (Financial Offer)">
           <div className="investor-application-summary-grid">
             <div><span>Tender fee</span><strong>{formatAmount(tender.tender_fee)}</strong></div>
             <div><span>EMD</span><strong>{formatAmount(tender.emd_amount)}</strong></div>
             {tender.emd_exemption_conditions && <div className="investor-application-summary-wide"><span>EMD exemption conditions</span><strong>{tender.emd_exemption_conditions}</strong></div>}
           </div>
-          {tenderData.boq ? (
+          {tenderHasBoq ? (
             <>
               <p className="investor-application-note">
-                Use the full-page editor to complete the published tender BOQ, or download the same workbook, fill only its highlighted bidder fields, and upload it below. Your financial offer is confidential until authorised opening.
+                1) Download the tender BOQ file below. 2) Fill and edit your rates offline. 3) Upload your completed BOQ file below. Your submitted BOQ remains confidential until authorised financial bid opening.
               </p>
-              <div className="investor-application-boq-method" role="group" aria-label="BOQ completion method">
-                <label>
-                  <input
-                    type="radio"
-                    name="boq-submission-method"
-                    checked={formData.boq_submission_method !== 'upload'}
-                    disabled={Boolean(uploadingCategory) || saving || submitting}
-                    onChange={() => changeBoqMethod('portal')}
-                  />
-                  <span>Fill BOQ in the full-page editor</span>
-                </label>
-                <label>
-                  <input
-                    type="radio"
-                    name="boq-submission-method"
-                    checked={formData.boq_submission_method === 'upload'}
-                    disabled={Boolean(uploadingCategory) || saving || submitting}
-                    onChange={() => changeBoqMethod('upload')}
-                  />
-                  <span>Download and upload completed workbook</span>
-                </label>
-              </div>
-              <BOQSheet
-                tender={tender}
-                boq={tenderData.boq}
-                editable={false}
-                draft={formData.boq}
-                canEdit={!saving && !submitting && !uploadingCategory}
-                onEdit={openBOQEditor}
-                onDownload={downloadBOQ}
-                downloading={downloadingBOQ || submitting}
-                downloadError={boqDownloadError}
-              />
-              {formData.boq_submission_method === 'upload' ? (
-                <div className="investor-application-upload-card">
-                  <div>
-                    <strong>NLETA BOQ workbook</strong>
-                    <small>
-                      {documents.find((document) => document.category === BOQ_UPLOAD_CATEGORY)?.filename
-                        || 'Download the tender workbook and upload the completed .xlsx file.'}
-                    </small>
-                  </div>
-                  <label className="investor-secondary-action">
-                    <FiUpload aria-hidden="true" />
-                    {uploadingCategory === BOQ_UPLOAD_CATEGORY ? 'Validating…' : 'Choose .xlsx workbook'}
-                    <input
-                      type="file"
-                      accept=".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
-                      disabled={Boolean(uploadingCategory) || saving || submitting}
-                      onChange={(event) => {
-                        const file = event.target.files?.[0];
-                        if (file) uploadDocument(BOQ_UPLOAD_CATEGORY, file);
-                        event.target.value = '';
-                      }}
-                    />
-                  </label>
+              <div className="investor-application-upload-card">
+                <div>
+                  <strong>1. Download Tender BOQ</strong>
+                  <small>{uploadedOrgBoq ? uploadedOrgBoq.title : `${tender.tender_reference || tenderId}-BOQ.xlsx`}</small>
                 </div>
-              ) : (
-                <>
-                  <label className="investor-financial-boq-remarks">
-                    Remarks (optional)
-                    <textarea
-                      rows={3}
-                      maxLength={2000}
-                      disabled={saving || submitting}
-                      value={formData.boq?.remarks || ''}
-                      onChange={(event) => setFormData((current) => ({
-                        ...current,
-                        boq: { ...current.boq, remarks: event.target.value },
-                      }))}
-                    />
-                  </label>
-                </>
+                {uploadedOrgBoq && (
+                  <button
+                    type="button"
+                    className="investor-secondary-action"
+                    onClick={() => setShowUploadedBOQ(true)}
+                  >
+                    <FiEye aria-hidden="true" /> View BOQ
+                  </button>
+                )}
+                <button
+                  type="button"
+                  className="investor-secondary-action"
+                  disabled={downloadingBOQ || submitting}
+                  onClick={downloadBOQ}
+                >
+                  <FiDownload aria-hidden="true" /> {downloadingBOQ ? 'Downloading…' : 'Download BOQ'}
+                </button>
+              </div>
+              {boqDownloadError && (
+                <p className="investor-application-note investor-application-note--error" role="alert">
+                  {boqDownloadError}
+                </p>
               )}
+              {!uploadedOrgBoq && tenderData.boq && (
+                <BOQSheet
+                  tender={tender}
+                  boq={tenderData.boq}
+                  editable={false}
+                  onDownload={downloadBOQ}
+                  downloading={downloadingBOQ || submitting}
+                  downloadError={boqDownloadError}
+                />
+              )}
+              <div className="investor-application-upload-card">
+                <div>
+                  <strong>
+                    2. Upload Completed / Filled BOQ
+                    <span className="investor-required-mark" aria-hidden="true"> *</span>
+                  </strong>
+                  <small>
+                    {uploadedBoqDoc
+                      ? `Uploaded: ${uploadedBoqDoc.filename}`
+                      : 'Required · Download the tender BOQ, fill/edit your rates offline, then upload PDF or Excel (.xls / .xlsx).'}
+                  </small>
+                </div>
+                <label className="investor-secondary-action">
+                  <FiUpload aria-hidden="true" />
+                  {uploadingCategory === BOQ_UPLOAD_CATEGORY
+                    ? 'Uploading…'
+                    : uploadedBoqDoc
+                      ? 'Replace BOQ file'
+                      : 'Upload filled BOQ'}
+                  <input
+                    type="file"
+                    accept={BOQ_ACCEPT}
+                    aria-label="Upload completed BOQ"
+                    disabled={Boolean(uploadingCategory) || saving || submitting}
+                    onChange={(event) => {
+                      const file = event.target.files?.[0];
+                      if (file) uploadDocument(BOQ_UPLOAD_CATEGORY, file, file.name);
+                      event.target.value = '';
+                    }}
+                  />
+                </label>
+                {uploadedBoqDoc && (
+                  <button
+                    type="button"
+                    className="investor-application-remove"
+                    disabled={Boolean(uploadingCategory) || saving || submitting}
+                    onClick={() => removeDocument(uploadedBoqDoc)}
+                  >
+                    Remove
+                  </button>
+                )}
+              </div>
               {!canSubmitBoq && (
-                <p className="investor-application-note investor-application-note--error">
-                  {formData.boq_submission_method === 'upload'
-                    ? uploadedBoqPresent
-                      ? 'The workbook is uploaded, but has a blank or zero bidder rate. Complete every item rate in Excel and upload it again before applying.'
-                      : 'Upload the NLETA BOQ workbook to continue.'
-                    : 'Enter a bidder rate greater than zero for every BOQ item to continue.'}
+                <p className="investor-application-note investor-application-note--error" role="alert">
+                  {uploadedNletaRatesIncomplete
+                    ? 'The uploaded NLETA workbook has blank or zero bidder rates. Complete every item rate and upload it again.'
+                    : 'Upload your filled BOQ file to continue.'}
                 </p>
               )}
             </>
           ) : (
             <p className="investor-application-note">
-              Tender fee and EMD are separate from the registration fee. A tender-specific BOQ has not been generated for this tender.
+              Tender fee and EMD are separate from the registration fee. No BOQ file has been attached to this tender.
             </p>
           )}
         </Panel>
@@ -787,22 +954,27 @@ export default function InvestorApplicationPage() {
             <div className="investor-application-summary-grid">
               <div><span>Tender</span><strong>{tender.tender_reference} · {tender.tender_title}</strong></div>
               <div><span>Company</span><strong>{profile.legal_company_name}</strong></div>
-              <div><span>Admin verification (evaluation)</span><strong>{verificationStatusLabel}</strong></div>
+              <div><span>Company mandatory docs</span><strong>{companyRequiredDocs.filter((doc) => Boolean(doc.document_id)).length} of {companyRequiredDocs.length} uploaded</strong></div>
               <div><span>Eligibility confirmations</span><strong>{canSubmitDeclarations ? 'Complete' : 'Incomplete'}</strong></div>
-              <div><span>Required documents</span><strong>{missingDocuments.length ? `${missingDocuments.length} missing` : 'Complete'}</strong></div>
-              <div><span>Tender BOQ</span><strong>{!tenderData.boq ? 'Not published' : canSubmitBoq ? 'Ready to submit with application' : formData.boq_submission_method === 'upload' && !uploadedBoqPresent ? 'Workbook not uploaded' : 'Bidder rates incomplete'}</strong></div>
+              <div><span>Tender-required docs</span><strong>{missingDocuments.length ? `${missingDocuments.length} missing` : 'Complete'}</strong></div>
+              <div><span>Completed BOQ upload</span><strong>{!tenderHasBoq ? 'Not applicable' : uploadedBoqDoc ? (uploadedNletaRatesIncomplete ? 'Rates incomplete' : `Uploaded (${uploadedBoqDoc.filename})`) : 'Not uploaded'}</strong></div>
               <div><span>Additional documents</span><strong>{additionalDocuments.length} uploaded</strong></div>
             </div>
-            {missingDocuments.length > 0 && <p className="investor-application-note investor-application-note--error">Missing: {missingDocuments.join(', ')}</p>}
+            {missingDocuments.length > 0 && <p className="investor-application-note investor-application-note--error">Missing tender documents: {missingDocuments.join(', ')}</p>}
             {!canSubmitDeclarations && <p className="investor-application-note investor-application-note--error">Confirm all listed eligibility requirements before submitting.</p>}
-            {tenderData.boq && !canSubmitBoq && uploadedBoqPresent && formData.boq_submission_method === 'upload' && (
+            {tenderHasBoq && !canSubmitBoq && (
               <p className="investor-application-note investor-application-note--error">
-                The workbook is attached, but the parsed BOQ still has a blank or zero bidder rate. Go back to Financial offer, complete every rate, and upload the workbook again.
+                {uploadedNletaRatesIncomplete
+                  ? 'The uploaded NLETA workbook still has blank or zero bidder rates. Go back, complete every rate, and upload the workbook again.'
+                  : 'Go back to Step 2, download the BOQ, fill/edit it, and upload your completed BOQ file.'}
               </p>
             )}
             {!companyProfileComplete && (
               <p className="investor-application-note investor-application-note--error">
-                {profileBlockMessage} <Link to="/investor/profile">Review profile</Link>
+                {profileBlockMessage}
+                {companyMissingFields.length > 0 ? ` Missing profile fields: ${companyMissingFields.map((item) => item.label).join(', ')}.` : ''}
+                {missingCompanyDocs.length > 0 ? ` Missing company documents: ${missingCompanyDocs.map((item) => item.title).join(', ')}.` : ''}{' '}
+                <Link to="/investor/profile">Complete Profile</Link>
               </p>
             )}
             <p className="investor-application-note">Admin verification status is available during evaluation; it is not required to submit this application.</p>
@@ -854,6 +1026,14 @@ export default function InvestorApplicationPage() {
           </button>
         )}
       </div>
+      {showUploadedBOQ && uploadedOrgBoq && (
+        <UploadedBOQModal
+          tender={tender}
+          attachment={uploadedOrgBoq}
+          loadBlob={loadUploadedOrgBOQ}
+          onClose={() => setShowUploadedBOQ(false)}
+        />
+      )}
     </main>
   );
 }

@@ -3,7 +3,7 @@ import io
 import re
 from datetime import date, datetime
 from decimal import Decimal
-from pathlib import Path
+from pathlib import Path, PurePath
 from urllib.error import URLError
 from urllib.request import urlopen
 from xml.sax.saxutils import escape
@@ -32,7 +32,7 @@ from reportlab.platypus import (
     TableStyle,
 )
 
-from .models import Corrigendum, Tender, TenderDocumentVersion
+from .models import Corrigendum, Tender, TenderAttachment, TenderDocumentVersion
 from .services import create_supabase_signed_url, upload_supabase_private_file
 
 
@@ -856,6 +856,116 @@ def tender_document_response(pdf_bytes, tender, version_number=None, download=Fa
     filename = get_valid_filename(f'{tender.tender_reference}-{suffix}.pdf')
     response = HttpResponse(pdf_bytes, content_type='application/pdf')
     response['Content-Disposition'] = content_disposition_header(download, filename)
+    response['Cache-Control'] = 'private, no-store'
+    response['X-Content-Type-Options'] = 'nosniff'
+    return response
+
+
+ATTACHMENT_CONTENT_TYPES = {
+    '.pdf': 'application/pdf',
+    '.xls': 'application/vnd.ms-excel',
+    '.xlsx': 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+    '.doc': 'application/msword',
+    '.docx': 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+    '.png': 'image/png',
+    '.jpg': 'image/jpeg',
+    '.jpeg': 'image/jpeg',
+}
+
+
+def attachment_file_extension(attachment):
+    file_name = str(getattr(getattr(attachment, 'file', None), 'name', '') or '')
+    if not file_name:
+        return ''
+    return PurePath(file_name.replace('\\', '/')).suffix.lower()
+
+
+def attachment_content_type(attachment):
+    return ATTACHMENT_CONTENT_TYPES.get(
+        attachment_file_extension(attachment),
+        'application/octet-stream',
+    )
+
+
+def _match_attachment(attachments, categories, title_terms=()):
+    normalized_categories = {value.casefold() for value in categories}
+    for attachment in attachments:
+        category = (attachment.category or '').strip().casefold()
+        if category in normalized_categories:
+            return attachment
+    for attachment in attachments:
+        title = (attachment.title or '').strip().casefold()
+        if any(term in title for term in title_terms):
+            return attachment
+    return None
+
+
+def find_uploaded_tender_attachment(tender, attachment_id=None, doc_type=''):
+    if attachment_id is not None and str(attachment_id).strip():
+        return tender.attachments.filter(pk=attachment_id).first()
+
+    attachments = list(tender.attachments.order_by('id'))
+    if not attachments:
+        return None
+
+    normalized = (doc_type or '').strip().lower()
+    if normalized == 'boq':
+        return _match_attachment(attachments, ('boq',), ('bill of quantities', 'boq'))
+    if normalized == 'nit':
+        return (
+            _match_attachment(attachments, ('nit',), ('notice inviting tender', 'nit'))
+            or _match_attachment(attachments, ('tender document',), ('tender document', 'terms & conditions'))
+            or next((item for item in attachments if attachment_file_extension(item) == '.pdf'), None)
+        )
+    if normalized == 'technical_specifications':
+        return _match_attachment(attachments, ('technical specifications',), ('technical specification',))
+    if normalized == 'scope_of_work':
+        return _match_attachment(attachments, ('scope of work',), ('scope of work',))
+    if normalized == 'drawings':
+        return _match_attachment(attachments, ('drawings',), ('drawing', 'layout', 'gad'))
+    if normalized == 'supporting_documents':
+        return _match_attachment(attachments, ('supporting documents',), ('supporting document',))
+
+    return (
+        _match_attachment(attachments, ('tender document',), ('tender document', 'terms & conditions'))
+        or _match_attachment(attachments, ('nit',), ('notice inviting tender', 'nit'))
+        or next((item for item in attachments if attachment_file_extension(item) == '.pdf'), None)
+    )
+
+
+def read_tender_attachment_bytes(attachment, download=False):
+    if not attachment or not attachment.file:
+        raise TenderDocumentStorageError('The uploaded tender file is not available.')
+    object_path = attachment.file.name
+    if attachment.file.storage.exists(object_path):
+        with attachment.file.open('rb') as stored_file:
+            return stored_file.read()
+    if not all((
+        settings.SUPABASE_URL,
+        settings.SUPABASE_SERVICE_ROLE_KEY,
+        settings.SUPABASE_STORAGE_BUCKET,
+    )):
+        raise TenderDocumentStorageError('Supabase private document storage is not configured.')
+    signed_url = create_supabase_signed_url(object_path, expires_seconds=120, download=download)
+    if not signed_url:
+        raise TenderDocumentStorageError('Supabase Storage could not provide the uploaded tender document.')
+    with urlopen(signed_url, timeout=20) as response:
+        if response.status < 200 or response.status >= 300:
+            raise TenderDocumentStorageError('Supabase Storage could not retrieve the uploaded tender document.')
+        return response.read()
+
+
+def tender_attachment_response(file_bytes, tender, attachment, download=False):
+    from django.http import HttpResponse
+    from django.utils.text import get_valid_filename
+
+    extension = attachment_file_extension(attachment) or '.pdf'
+    raw_name = (attachment.title or attachment.category or 'tender-document').strip()
+    filename_base = get_valid_filename(f'{tender.tender_reference}-{raw_name}') or 'tender-document'
+    if not filename_base.lower().endswith(extension):
+        filename_base = f'{filename_base}{extension}'
+    response = HttpResponse(file_bytes, content_type=attachment_content_type(attachment))
+    response['Content-Disposition'] = content_disposition_header(download, filename_base)
     response['Cache-Control'] = 'private, no-store'
     response['X-Content-Type-Options'] = 'nosniff'
     return response

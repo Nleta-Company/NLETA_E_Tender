@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { Link, useLocation, useNavigate, useParams } from 'react-router-dom';
 import {
   FiAlertCircle,
@@ -15,6 +15,12 @@ import {
 import InvestorProfileAvatar from '../components/InvestorProfileAvatar';
 import InvestorTenderCard from '../components/InvestorTenderCard';
 import BOQSheet from '../../shared/components/BOQSheet';
+import UploadedBOQModal from '../../shared/components/UploadedBOQModal';
+import {
+  buildAttachmentFilename,
+  findBoqAttachment,
+  triggerBlobDownload,
+} from '../../shared/utils/tenderDocuments';
 import { apiFileUrl } from '../../config/env';
 import {
   investorDelete,
@@ -234,7 +240,12 @@ export function InvestorApplicationBOQPage() {
       {!loading && financial ? (
         <Panel title="Submitted BOQ">
           <div className="investor-detail-grid">
-            <div><span>Total quoted amount</span><strong>₹{Number(financial.quoted_amount).toLocaleString('en-IN', { minimumFractionDigits: 2 })}</strong></div>
+            {financial.boq_data?.items?.length > 0 && (
+              <div><span>Total quoted amount</span><strong>₹{Number(financial.quoted_amount).toLocaleString('en-IN', { minimumFractionDigits: 2 })}</strong></div>
+            )}
+            {financial.original_workbook_name && (
+              <div><span>Submitted BOQ file</span><strong>{financial.original_workbook_name}</strong></div>
+            )}
             <div><span>Opening status</span><strong>{financial.opened ? 'Opened' : 'Confidential / Not opened'}</strong></div>
           </div>
           {financial.original_workbook_url && (
@@ -245,28 +256,30 @@ export function InvestorApplicationBOQPage() {
               disabled={downloadingWorkbook}
             >
               <FiDownload aria-hidden="true" />
-              {downloadingWorkbook ? 'Preparing…' : `Download submitted workbook${financial.original_workbook_name ? ` · ${financial.original_workbook_name}` : ''}`}
+              {downloadingWorkbook ? 'Preparing…' : `Download submitted BOQ${financial.original_workbook_name ? ` · ${financial.original_workbook_name}` : ''}`}
             </button>
           )}
-          <div className="investor-table-wrap investor-financial-boq-wrap">
-            <table className="investor-table investor-table--wide">
-              <thead><tr><th>Item</th><th>Qty / unit</th><th>Bidder rate</th><th>Charges and tax</th><th>Computed line total</th></tr></thead>
-              <tbody>{(financial.boq_data?.items || []).map((item, index) => (
-                <tr key={index}>
-                  <td>{item.description}</td>
-                  <td>{item.quantity} {item.unit}</td>
-                  <td>₹{item.bidder_rate}</td>
-                  <td>
-                    {Object.entries(item.charges || {}).map(([key, value]) => `${key.replaceAll('_', ' ')}: ${value}`).join(' · ') || '—'}
-                    <br />GST amount: ₹{item.amounts?.gst || '0.00'}
-                    <br />Taxable base: ₹{item.amounts?.taxable_base || '0.00'}
-                  </td>
-                  <td>₹{item.amounts?.total || '—'}</td>
-                </tr>
-              ))}</tbody>
-              <tfoot><tr><th colSpan="4">Total quoted amount</th><th>₹{financial.boq_data?.total || financial.quoted_amount}</th></tr></tfoot>
-            </table>
-          </div>
+          {financial.boq_data?.items?.length > 0 && (
+            <div className="investor-table-wrap investor-financial-boq-wrap">
+              <table className="investor-table investor-table--wide">
+                <thead><tr><th>Item</th><th>Qty / unit</th><th>Bidder rate</th><th>Charges and tax</th><th>Computed line total</th></tr></thead>
+                <tbody>{financial.boq_data.items.map((item, index) => (
+                  <tr key={index}>
+                    <td>{item.description}</td>
+                    <td>{item.quantity} {item.unit}</td>
+                    <td>₹{item.bidder_rate}</td>
+                    <td>
+                      {Object.entries(item.charges || {}).map(([key, value]) => `${key.replaceAll('_', ' ')}: ${value}`).join(' · ') || '—'}
+                      <br />GST amount: ₹{item.amounts?.gst || '0.00'}
+                      <br />Taxable base: ₹{item.amounts?.taxable_base || '0.00'}
+                    </td>
+                    <td>₹{item.amounts?.total || '—'}</td>
+                  </tr>
+                ))}</tbody>
+                <tfoot><tr><th colSpan="4">Total quoted amount</th><th>₹{financial.boq_data?.total || financial.quoted_amount}</th></tr></tfoot>
+              </table>
+            </div>
+          )}
         </Panel>
       ) : null}
       {!loading && !financial && record?.boq && draft && (
@@ -530,6 +543,7 @@ function InvestorBidStatusCard({ application }) {
     label: 'Technical review',
     message: 'Your application has been received and is awaiting technical review.',
   };
+  const uploadedBoq = findBoqAttachment(application.attachments || []);
   return (
     <article className="investor-bid-history-card">
       <header className="investor-bid-history-heading">
@@ -544,6 +558,12 @@ function InvestorBidStatusCard({ application }) {
       <footer>
         <span>Registration deadline {formatRegistrationDeadline(application.registration_deadline)}</span>
         <span>Submitted {application.submission_time?.replace('T', ' ').slice(0, 16) || '—'}</span>
+        {application.tender_id && (
+          <Link className="investor-secondary-action" to={`/investor/tenders/${application.tender_id}/document`} state={{ returnTo: '/investor/history' }}>Tender Document</Link>
+        )}
+        {uploadedBoq && application.tender_id && (
+          <Link className="investor-secondary-action" to={`/investor/tenders/${application.tender_id}/document?doc=boq`} state={{ returnTo: '/investor/history' }}>Tender BOQ</Link>
+        )}
         {application.has_boq && (
           <Link className="investor-secondary-action" to={`/investor/applications/${application.id}/boq`}>Open BOQ</Link>
         )}
@@ -1463,14 +1483,23 @@ export function InvestorSavedTendersPage() {
       <PageHeader title="Saved Tenders" description="Bookmarked tender opportunities." />
       {message && <div className="investor-state">{message}</div>}
       <div className="investor-tender-grid">
-        {rows.map((row) => (
-          <article className="investor-tender-card" key={row.id}>
-            <div className="investor-tender-card-heading"><span>{row.tender.tender_reference}</span><button type="button" onClick={() => remove(row.tender.id)}>Remove</button></div>
-            <h2>{row.tender.tender_title}</h2>
-            <p>{row.tender.organisation_name}</p>
-            <Link to={`/investor/tenders/${row.tender.id}`} className="investor-primary-action">View Details</Link>
-          </article>
-        ))}
+        {rows.map((row) => {
+          const uploadedBoq = findBoqAttachment(row.tender.attachments || []);
+          return (
+            <article className="investor-tender-card" key={row.id}>
+              <div className="investor-tender-card-heading"><span>{row.tender.tender_reference}</span><button type="button" onClick={() => remove(row.tender.id)}>Remove</button></div>
+              <h2>{row.tender.tender_title}</h2>
+              <p>{row.tender.organisation_name}</p>
+              <div className="investor-tender-card-actions">
+                <Link className="investor-secondary-action" to={`/investor/tenders/${row.tender.id}/document`} state={{ returnTo: '/investor/saved' }}>Document</Link>
+                {(uploadedBoq || row.tender.boq) && (
+                  <Link className="investor-secondary-action" to={uploadedBoq ? `/investor/tenders/${row.tender.id}/document?doc=boq` : `/investor/tenders/${row.tender.id}#boq`} state={{ returnTo: '/investor/saved' }}>BOQ</Link>
+                )}
+                <Link to={`/investor/tenders/${row.tender.id}`} className="investor-primary-action">View Details</Link>
+              </div>
+            </article>
+          );
+        })}
       </div>
       {!rows.length && <div className="investor-empty">No saved tenders.</div>}
     </div>
@@ -1479,44 +1508,115 @@ export function InvestorSavedTendersPage() {
 
 function TenderResourceLinks({
   tenderId,
+  tenderReference = '',
   attachments = [],
   boq,
   boqHref,
   boqState = { returnTo: '/investor/applications' },
   cancelled = false,
 }) {
-  const isBoq = (item) => (
-    item.category?.toLowerCase().includes('boq')
-    || item.title?.toLowerCase().includes('boq')
-  );
-  const otherAttachments = attachments.filter((item) => !isBoq(item));
+  const [downloadingId, setDownloadingId] = useState(null);
+  const [downloadError, setDownloadError] = useState('');
+  const uploadedBoq = findBoqAttachment(attachments);
+
+  async function downloadAttachment(attachment) {
+    if (downloadingId) return;
+    setDownloadingId(attachment.id);
+    setDownloadError('');
+    try {
+      const blob = await investorDownload(
+        `/investor/tenders/${tenderId}/document/?attachment_id=${attachment.id}&download=1`,
+      );
+      triggerBlobDownload(blob, buildAttachmentFilename({ tender_reference: tenderReference, id: tenderId }, attachment));
+    } catch (error) {
+      setDownloadError(error.response?.data?.detail || 'Could not download this tender document.');
+    } finally {
+      setDownloadingId(null);
+    }
+  }
+
+  async function downloadBoqFile() {
+    if (downloadingId) return;
+    const targetId = uploadedBoq ? `boq-${uploadedBoq.id}` : 'boq-generated';
+    setDownloadingId(targetId);
+    setDownloadError('');
+    try {
+      if (uploadedBoq) {
+        const blob = await investorDownload(
+          `/investor/tenders/${tenderId}/document/?attachment_id=${uploadedBoq.id}&download=1`,
+        );
+        triggerBlobDownload(blob, buildAttachmentFilename({ tender_reference: tenderReference, id: tenderId }, uploadedBoq));
+      } else if (boq) {
+        const blob = await investorDownload(`/investor/tenders/${tenderId}/boq/download/`);
+        triggerBlobDownload(blob, `${tenderReference || tenderId}-BOQ.xlsx`);
+      }
+    } catch (error) {
+      setDownloadError(error.response?.data?.detail || 'Could not download the tender BOQ.');
+    } finally {
+      setDownloadingId(null);
+    }
+  }
 
   return (
     <div className="investor-tender-resources">
       <div className="investor-tender-resource-actions">
         {cancelled
           ? <span className="investor-tender-resource-muted">Tender document unavailable for cancelled tender</span>
-          : <Link className="investor-tender-resource-link" to={`/investor/tenders/${tenderId}/document`} state={{ returnTo: '/investor/applications' }}>
+          : <Link className="investor-tender-resource-link" to={`/investor/tenders/${tenderId}/document?doc=tender_document`} state={{ returnTo: '/investor/applications' }}>
             <FiFileText aria-hidden="true" /> Tender Document
           </Link>}
-        {boq ? (
-          <Link className="investor-tender-resource-link investor-tender-resource-link--boq" to={boqHref || `/investor/tenders/${tenderId}#boq`} state={boqState}>
-            <FiFileText aria-hidden="true" /> BOQ
-          </Link>
+        {uploadedBoq && !cancelled ? (
+          <div className="investor-tender-resource-link investor-tender-resource-link--boq">
+            <span><FiFileText aria-hidden="true" /> Tender BOQ</span>
+            <div>
+              <Link to={`/investor/tenders/${tenderId}/document?doc=boq`} state={{ returnTo: '/investor/applications' }}>View</Link>
+              <button
+                type="button"
+                className="investor-link-button"
+                disabled={downloadingId === `boq-${uploadedBoq.id}`}
+                onClick={downloadBoqFile}
+              >
+                {downloadingId === `boq-${uploadedBoq.id}` ? 'Downloading…' : 'Download BOQ'}
+              </button>
+            </div>
+          </div>
+        ) : boq && !cancelled ? (
+          <div className="investor-tender-resource-link investor-tender-resource-link--boq">
+            <span><FiFileText aria-hidden="true" /> Tender BOQ</span>
+            <div>
+              <Link to={`/investor/tenders/${tenderId}#boq`} state={boqState}>View</Link>
+              <button
+                type="button"
+                className="investor-link-button"
+                disabled={downloadingId === 'boq-generated'}
+                onClick={downloadBoqFile}
+              >
+                {downloadingId === 'boq-generated' ? 'Downloading…' : 'Download BOQ'}
+              </button>
+            </div>
+          </div>
         ) : (
           <span className="investor-tender-resource-muted">
             <FiFileText aria-hidden="true" /> BOQ not published yet
           </span>
         )}
+        {boqHref && (boq || uploadedBoq) && (
+          <Link className="investor-tender-resource-link" to={boqHref} state={boqState}>
+            <FiFileText aria-hidden="true" /> My Submitted BOQ
+          </Link>
+        )}
       </div>
-      {otherAttachments.length > 0 && (
+      {downloadError && <p className="investor-state investor-state--error" role="alert">{downloadError}</p>}
+      {attachments.length > 0 && (
         <details className="investor-tender-other-files">
-          <summary>Other tender files ({otherAttachments.length})</summary>
-          {otherAttachments.map((attachment) => (
+          <summary>Uploaded tender documents ({attachments.length})</summary>
+          {attachments.map((attachment) => (
             <div key={attachment.id}>
               <span>{attachment.title}</span>
-              <a href={apiFileUrl(attachment.preview_url || attachment.download_url)} target="_blank" rel="noreferrer">View</a>
-              <a href={apiFileUrl(attachment.download_url)}>Download</a>
+              <Link to={`/investor/tenders/${tenderId}/document?attachment=${attachment.id}`} state={{ returnTo: '/investor/applications' }}>View</Link>
+              <button type="button" disabled={downloadingId === attachment.id} onClick={() => downloadAttachment(attachment)}>
+                {downloadingId === attachment.id ? 'Downloading…' : 'Download'}
+              </button>
             </div>
           ))}
         </details>
@@ -1564,6 +1664,7 @@ function InvestorRegisteredTenderCard({ registration }) {
       </div>
       <TenderResourceLinks
         tenderId={registration.tender_id}
+        tenderReference={registration.tender_reference}
         attachments={registration.attachments || []}
         boq={registration.boq}
         cancelled={cancelled}
@@ -1603,6 +1704,7 @@ function InvestorSubmittedApplicationCard({ application }) {
       </div>
       <TenderResourceLinks
         tenderId={application.tender_id}
+        tenderReference={application.tender_reference}
         attachments={application.attachments || []}
         boq={application.boq}
         boqHref={`/investor/applications/${application.id}/boq`}
@@ -1746,12 +1848,11 @@ export function InvestorTenderDetailsPage() {
   const [data, setData] = useState(null);
   const [message, setMessage] = useState('');
   const [showBOQSheet, setShowBOQSheet] = useState(false);
+  const [showUploadedBOQ, setShowUploadedBOQ] = useState(false);
+  const [downloadingAttachmentId, setDownloadingAttachmentId] = useState(null);
   const [boqDownloading, setBoqDownloading] = useState(false);
   const [boqDownloadError, setBoqDownloadError] = useState('');
-  const [boqDraft, setBoqDraft] = useState(null);
-  const [boqDraftLoading, setBoqDraftLoading] = useState(false);
-  const [boqDraftError, setBoqDraftError] = useState('');
-  const [boqHasUploadedFile, setBoqHasUploadedFile] = useState(false);
+  const uploadedBoq = findBoqAttachment(data?.attachments || []);
   useEffect(() => {
     investorGet(`/investor/tenders/${tenderId}/`)
       .then(setData)
@@ -1759,41 +1860,42 @@ export function InvestorTenderDetailsPage() {
   }, [tenderId]);
   useEffect(() => {
     if (!data || !window.location.hash) return;
-    if (decodeURIComponent(window.location.hash.slice(1)) === 'boq' && data.boq) {
-      setShowBOQSheet(true);
-      return;
+    if (decodeURIComponent(window.location.hash.slice(1)) === 'boq') {
+      if (uploadedBoq) {
+        setShowUploadedBOQ(true);
+        return;
+      }
+      if (data.boq) {
+        setShowBOQSheet(true);
+        return;
+      }
     }
     const target = document.getElementById(decodeURIComponent(window.location.hash.slice(1)));
     target?.scrollIntoView();
-  }, [data]);
+  }, [data, uploadedBoq]);
 
-  const canEditBOQ = Boolean(
-    data?.boq
-    && data.tender?.phase === 'open'
-    && (data.tender?.is_registered || data.tender?.registration_payment_status === 'approved')
-    && !data.application,
-  );
+  const loadUploadedBOQ = useCallback(() => {
+    if (!uploadedBoq) return Promise.resolve(new Blob());
+    return investorDownload(
+      `/investor/tenders/${tenderId}/document/?attachment_id=${uploadedBoq.id}`,
+    );
+  }, [tenderId, uploadedBoq]);
 
-  useEffect(() => {
-    if (!showBOQSheet || !canEditBOQ || !data?.boq) return undefined;
-    let active = true;
-    setBoqDraftLoading(true);
-    setBoqDraftError('');
-    investorGet(`/investor/tenders/${tenderId}/application-draft/`)
-      .then((savedDraft) => {
-        if (!active) return;
-        const savedData = savedDraft.data || {};
-        setBoqDraft(createBoqDraft(data.boq, savedData.boq));
-        setBoqHasUploadedFile(
-          (savedDraft.documents || []).some((document) => document.category === 'financial_boq'),
-        );
-      })
-      .catch((error) => {
-        if (active) setBoqDraftError(getApiErrorMessage(error, 'Could not load your BOQ draft.'));
-      })
-      .finally(() => { if (active) setBoqDraftLoading(false); });
-    return () => { active = false; };
-  }, [showBOQSheet, canEditBOQ, data?.boq, tenderId]);
+  async function downloadUploadedAttachment(attachment) {
+    if (downloadingAttachmentId) return;
+    setDownloadingAttachmentId(attachment.id);
+    setMessage('');
+    try {
+      const blob = await investorDownload(
+        `/investor/tenders/${tenderId}/document/?attachment_id=${attachment.id}&download=1`,
+      );
+      triggerBlobDownload(blob, buildAttachmentFilename(data?.tender, attachment));
+    } catch (error) {
+      setMessage(error.response?.data?.detail || 'Could not download this tender document.');
+    } finally {
+      setDownloadingAttachmentId(null);
+    }
+  }
 
   function apply(openBoq = false) {
     navigate(`/investor/tenders/${tenderId}/apply`, {
@@ -1803,15 +1905,6 @@ export function InvestorTenderDetailsPage() {
         parentReturnTo: location.state?.returnTo === '/investor/applications'
           ? '/investor/applications'
           : '/investor/tenders',
-      },
-    });
-  }
-
-  function editBOQ() {
-    navigate(`/investor/tenders/${tenderId}/boq/edit`, {
-      state: {
-        returnTo: `${location.pathname}${location.hash || '#boq'}`,
-        returnState: location.state,
       },
     });
   }
@@ -1826,15 +1919,15 @@ export function InvestorTenderDetailsPage() {
     setBoqDownloading(true);
     setBoqDownloadError('');
     try {
-      const file = await investorDownload(`/investor/tenders/${tenderId}/boq/download/`);
-      const url = URL.createObjectURL(file);
-      const link = document.createElement('a');
-      link.href = url;
-      link.download = `${data.tender.tender_reference || tenderId}-BOQ.xlsx`;
-      document.body.append(link);
-      link.click();
-      link.remove();
-      window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+      if (uploadedBoq) {
+        const file = await investorDownload(
+          `/investor/tenders/${tenderId}/document/?attachment_id=${uploadedBoq.id}&download=1`,
+        );
+        triggerBlobDownload(file, buildAttachmentFilename(data?.tender, uploadedBoq));
+      } else {
+        const file = await investorDownload(`/investor/tenders/${tenderId}/boq/download/`);
+        triggerBlobDownload(file, `${data.tender.tender_reference || tenderId}-BOQ.xlsx`);
+      }
     } catch (error) {
       setBoqDownloadError(error.response?.data?.detail || 'Could not download the BOQ. Please try again.');
     } finally {
@@ -1847,9 +1940,7 @@ export function InvestorTenderDetailsPage() {
   const tender = data.tender;
   const paymentApproved = tender.is_registered || tender.registration_payment_status === 'approved';
   const paymentStatus = tender.registration_payment_status || '';
-  const otherAttachments = (data.attachments || []).filter((item) => (
-    !item.category?.toLowerCase().includes('boq') && !item.title?.toLowerCase().includes('boq')
-  ));
+  const tenderAttachments = data.attachments || [];
   const returnToApplications = location.state?.returnTo === '/investor/applications';
   const backPath = returnToApplications ? '/investor/applications' : '/investor/tenders';
   return (
@@ -1912,37 +2003,78 @@ export function InvestorTenderDetailsPage() {
           {data.equipment?.length > 0 && (
             <div className="investor-detail-copy"><h3>Equipment</h3>{data.equipment.map((item) => <p key={item.id}>{item.equipment_type}: {item.quantity} unit(s), {item.rated_capacity || 'capacity not specified'}</p>)}</div>
           )}
-          {otherAttachments.length > 0 && (
+          {tenderAttachments.length > 0 && (
             <div className="investor-detail-copy">
-              <h3>Tender documents</h3>
-              {otherAttachments.map((item) => <p key={item.id}><a href={apiFileUrl(item.download_url)} target="_blank" rel="noreferrer">{item.title}</a></p>)}
+              <h3>Uploaded tender documents</h3>
+              {tenderAttachments.map((item) => (
+                <div key={item.id} style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '10px', marginBottom: '8px' }}>
+                  <span>{item.title}</span>
+                  <Link
+                    className="investor-secondary-action"
+                    to={`/investor/tenders/${tenderId}/document?attachment=${item.id}`}
+                    state={{
+                      returnTo: `/investor/tenders/${tenderId}`,
+                      parentReturnTo: returnToApplications ? '/investor/applications' : '/investor/tenders',
+                    }}
+                  >
+                    <FiEye aria-hidden="true" /> View
+                  </Link>
+                  <button
+                    type="button"
+                    className="investor-secondary-action"
+                    disabled={downloadingAttachmentId === item.id}
+                    onClick={() => downloadUploadedAttachment(item)}
+                  >
+                    <FiDownload aria-hidden="true" /> {downloadingAttachmentId === item.id ? 'Downloading…' : 'Download'}
+                  </button>
+                </div>
+              ))}
             </div>
           )}
           <div className="investor-detail-copy" id="boq">
             <div className="investor-boq-heading">
               <div>
                 <h3>Bill of Quantities (BOQ)</h3>
-                {data.boq && <p>{data.boq.contract_number || 'No contract number'} · {data.boq.items.length} items · Published {data.boq.finalized_at?.slice(0, 10) || ''}</p>}
+                {uploadedBoq ? (
+                  <p>{uploadedBoq.title} · Uploaded with tender</p>
+                ) : data.boq ? (
+                  <p>{data.boq.contract_number || 'No contract number'} · {data.boq.items.length} items · Published {data.boq.finalized_at?.slice(0, 10) || ''}</p>
+                ) : null}
               </div>
-              {data.boq && (
-                <button
-                  type="button"
-                  className="investor-primary-action"
-                  onClick={() => {
-                    if (data.application) {
-                      navigate(`/investor/applications/${data.application.id}/boq`, {
-                        state: { returnTo: `/investor/tenders/${tenderId}` },
-                      });
-                      return;
-                    }
-                    setShowBOQSheet(true);
-                  }}
-                >
-                  BOQ
-                </button>
+              {(uploadedBoq || data.boq) && (
+                <div style={{ display: 'flex', flexWrap: 'wrap', gap: '8px' }}>
+                  <button
+                    type="button"
+                    className="investor-secondary-action"
+                    disabled={boqDownloading}
+                    onClick={downloadBOQ}
+                  >
+                    <FiDownload aria-hidden="true" /> {boqDownloading ? 'Downloading…' : 'Download BOQ'}
+                  </button>
+                  <button
+                    type="button"
+                    className="investor-primary-action"
+                    onClick={() => {
+                      if (uploadedBoq) {
+                        setShowUploadedBOQ(true);
+                        return;
+                      }
+                      if (data.application) {
+                        navigate(`/investor/applications/${data.application.id}/boq`, {
+                          state: { returnTo: `/investor/tenders/${tenderId}` },
+                        });
+                        return;
+                      }
+                      setShowBOQSheet(true);
+                    }}
+                  >
+                    View BOQ
+                  </button>
+                </div>
               )}
             </div>
-            {!data.boq && <p>The BOQ document will be available here when it is published.</p>}
+            {boqDownloadError && <p className="investor-state investor-state--error" role="alert">{boqDownloadError}</p>}
+            {!uploadedBoq && !data.boq && <p>The BOQ document will be available here when it is published.</p>}
           </div>
           {data.result && (
             <div className="investor-detail-copy investor-result-card" id="result">
@@ -2024,19 +2156,19 @@ export function InvestorTenderDetailsPage() {
           </div>
         </aside>
       </div>
+      {showUploadedBOQ && uploadedBoq && (
+        <UploadedBOQModal
+          tender={tender}
+          attachment={uploadedBoq}
+          loadBlob={loadUploadedBOQ}
+          onClose={() => setShowUploadedBOQ(false)}
+        />
+      )}
       {showBOQSheet && data.boq && (
         <BOQSheet
           tender={tender}
           boq={data.boq}
           editable={false}
-          draft={boqDraft}
-          canEdit={canEditBOQ && !boqDraftError && !boqDraftLoading}
-          onEdit={editBOQ}
-          editLoading={boqDraftLoading}
-          saveError={boqDraftError}
-          infoMessage={boqHasUploadedFile
-            ? 'A completed workbook is attached. The full-page editor will ask before replacing it.'
-            : ''}
           onClose={() => {
             setShowBOQSheet(false);
           }}

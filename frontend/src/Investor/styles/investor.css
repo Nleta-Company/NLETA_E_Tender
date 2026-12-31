@@ -96,7 +96,8 @@
 .investor-tender-resource-link--boq > span, .investor-tender-resource-link--boq > div { min-width: 0; display: flex; align-items: center; gap: 8px; }
 .investor-tender-resource-link--boq > span { overflow-wrap: anywhere; }
 .investor-tender-resource-link--boq > div { flex: 0 0 auto; }
-.investor-tender-resource-link--boq a, .investor-tender-other-files a { display: inline-flex; align-items: center; gap: 4px; color: var(--investor-navy); white-space: nowrap; }
+.investor-tender-resource-link--boq a, .investor-tender-other-files a, .investor-tender-other-files button, .investor-link-button { display: inline-flex; align-items: center; gap: 4px; border: 0; padding: 0; background: transparent; color: var(--investor-navy); font: inherit; font-weight: 800; text-decoration: underline; white-space: nowrap; cursor: pointer; }
+.investor-tender-other-files button:disabled, .investor-link-button:disabled { opacity: .6; cursor: wait; }
 .investor-tender-resource-muted { min-height: 34px; display: flex; align-items: center; gap: 7px; padding: 7px 9px; border: 1px dashed #d5dfeb; border-radius: 7px; color: #7a899c; font-size: 10px; }
 .investor-tender-other-files { padding: 8px 9px; border: 1px solid #e1e8f0; border-radius: 7px; background: rgba(255,255,255,.55); color: #52657d; font-size: 10px; }
 .investor-tender-other-files summary { cursor: pointer; font-weight: 800; }

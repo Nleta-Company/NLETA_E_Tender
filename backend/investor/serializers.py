@@ -1,4 +1,5 @@
 import re
+from pathlib import PurePath
 
 from django.utils import timezone
 from rest_framework import serializers
@@ -173,6 +174,7 @@ class PublicTenderSerializer(serializers.ModelSerializer):
     organisation_district = serializers.CharField(source='organisation.district', read_only=True)
     organisation_state = serializers.CharField(source='organisation.state', read_only=True)
     organisation_logo_url = serializers.SerializerMethodField()
+    attachments = serializers.SerializerMethodField()
     boq = serializers.SerializerMethodField()
     bid_count = serializers.SerializerMethodField()
     phase = serializers.SerializerMethodField()
@@ -197,11 +199,15 @@ class PublicTenderSerializer(serializers.ModelSerializer):
             'applicable_taxes', 'commercial_conditions', 'bid_submission_start', 'bid_submission_deadline',
             'clarification_deadline', 'general_terms', 'contract_conditions', 'warranty',
             'penalties', 'delay_conditions', 'safety_responsibilities', 'status',
-            'publication_date', 'required_documents', 'bid_count', 'created_at', 'updated_at',
+            'publication_date', 'required_documents', 'attachments', 'bid_count', 'created_at', 'updated_at',
             'phase', 'is_registered', 'has_applied', 'is_saved',
             'has_application_draft', 'registration_payment_status', 'registration_fee_amount',
             'boq',
         ]
+
+    def get_attachments(self, obj):
+        ordered = sorted(obj.attachments.all(), key=lambda item: item.pk)
+        return PublicTenderAttachmentSerializer(ordered, many=True, context=self.context).data
 
     def get_bid_count(self, obj):
         return obj.bids.count()
@@ -275,11 +281,24 @@ class PublicTenderSerializer(serializers.ModelSerializer):
 class PublicTenderAttachmentSerializer(serializers.ModelSerializer):
     preview_url = serializers.SerializerMethodField()
     download_url = serializers.SerializerMethodField()
+    file_extension = serializers.SerializerMethodField()
+    is_pdf = serializers.SerializerMethodField()
 
     class Meta:
         model = TenderAttachment
-        fields = ['id', 'title', 'category', 'uploaded_at', 'preview_url', 'download_url']
+        fields = [
+            'id', 'title', 'category', 'file_extension', 'is_pdf',
+            'uploaded_at', 'preview_url', 'download_url',
+        ]
         read_only_fields = fields
+
+    def get_file_extension(self, obj):
+        if not obj.file:
+            return ''
+        return PurePath(str(obj.file.name).replace('\\', '/')).suffix.lower()
+
+    def get_is_pdf(self, obj):
+        return self.get_file_extension(obj) == '.pdf'
 
     def _file_url(self, obj, query):
         url = reverse(

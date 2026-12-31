@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { FiStar } from 'react-icons/fi';
 import { investorPost } from '../services/investorApi';
+import { findBoqAttachment } from '../../shared/utils/tenderDocuments';
 
 function tenderDeadline(value) {
   if (!value) return 'Not set';
@@ -110,7 +111,9 @@ export default function InvestorTenderCard({ tender }) {
             <Link className="investor-secondary-action" to={`${detailsUrl}/document`}>Document</Link>
           </>
         )}
-        {tender.boq && <Link className="investor-secondary-action" to={`${detailsUrl}#boq`}>BOQ</Link>}
+        {(findBoqAttachment(tender.attachments || []) || tender.boq) && (
+          <Link className="investor-secondary-action" to={`${detailsUrl}#boq`}>BOQ</Link>
+        )}
         {tender.phase === 'upcoming' && (
           isPaymentApproved
             ? <button

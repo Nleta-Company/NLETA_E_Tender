@@ -60,8 +60,12 @@ from organisation.views import (
     validate_profile_logo,
 )
 from organisation.tender_documents import (
+    TenderDocumentStorageError,
     ensure_issued_tender_document,
+    find_uploaded_tender_attachment,
+    read_tender_attachment_bytes,
     read_tender_document_version,
+    tender_attachment_response,
     tender_document_response,
 )
 from .models import (
@@ -111,7 +115,7 @@ def get_public_tender_queryset(investor=None):
             Tender.Status.CLOSED,
             Tender.Status.AWARDED,
         ],
-    ).select_related('organisation', 'award', 'boq')
+    ).select_related('organisation', 'award', 'boq').prefetch_related('attachments')
     if investor is not None:
         registration = InvestorTenderRegistration.objects.filter(
             investor=investor,
@@ -817,6 +821,11 @@ class PublicTenderDetailView(APIView):
                 context={'request': request, 'include_boq_sheet': True},
             ).data,
             'equipment': list(tender.equipment.values()),
+            'attachments': PublicTenderAttachmentSerializer(
+                tender.attachments.order_by('id'),
+                many=True,
+                context={'request': request},
+            ).data,
         })
 
 
@@ -844,7 +853,7 @@ class PublishedTenderDetailView(APIView):
             'tender': PublicTenderSerializer(tender, context={'request': request}).data,
             'equipment': list(tender.equipment.values()),
             'attachments': PublicTenderAttachmentSerializer(
-                tender.attachments.order_by('-uploaded_at'),
+                tender.attachments.order_by('id'),
                 many=True,
                 context={'request': request},
             ).data,
@@ -906,8 +915,38 @@ class InvestorTenderDocumentView(APIView):
         tender = get_public_tender_queryset(investor=request.user).filter(pk=tender_id).first()
         if tender is None:
             return Response({'detail': 'Tender document is not available.'}, status=404)
-        version = ensure_issued_tender_document(tender, actor=request.user)
         download = request.query_params.get('download') == '1'
+        attachment_id = request.query_params.get('attachment_id')
+        doc_type = (request.query_params.get('doc') or '').strip().lower()
+        source = (request.query_params.get('source') or '').strip().lower()
+        if attachment_id:
+            attachment = find_uploaded_tender_attachment(tender, attachment_id=attachment_id)
+            if attachment is None:
+                return Response({'detail': 'Tender document is not available.'}, status=404)
+            try:
+                file_bytes = read_tender_attachment_bytes(attachment, download=download)
+            except (TenderDocumentStorageError, URLError, OSError, TimeoutError, ValueError):
+                return Response(
+                    {'detail': 'The uploaded tender document is temporarily unavailable.'},
+                    status=502,
+                )
+            return tender_attachment_response(file_bytes, tender, attachment, download=download)
+
+        if source != 'generated':
+            uploaded_attachment = find_uploaded_tender_attachment(tender, doc_type=doc_type)
+            if uploaded_attachment is not None:
+                try:
+                    file_bytes = read_tender_attachment_bytes(uploaded_attachment, download=download)
+                except (TenderDocumentStorageError, URLError, OSError, TimeoutError, ValueError):
+                    return Response(
+                        {'detail': 'The uploaded tender document is temporarily unavailable.'},
+                        status=502,
+                    )
+                return tender_attachment_response(file_bytes, tender, uploaded_attachment, download=download)
+            if doc_type:
+                return Response({'detail': 'Tender document is not available.'}, status=404)
+
+        version = ensure_issued_tender_document(tender, actor=request.user)
         try:
             pdf_bytes = read_tender_document_version(version, download=download)
         except (URLError, OSError, TimeoutError, ValueError):
@@ -928,11 +967,11 @@ class SavedTenderListView(APIView):
 
     def get(self, request):
         saved = InvestorSavedTender.objects.filter(investor=request.user).select_related(
-            'tender', 'tender__organisation',
-        ).exclude(
+            'tender', 'tender__organisation', 'tender__boq', 'tender__award',
+        ).prefetch_related('tender__attachments').exclude(
             tender__status=Tender.Status.CANCELLED,
         ).order_by('-created_at')
-        return Response(SavedTenderSerializer(saved, many=True).data)
+        return Response(SavedTenderSerializer(saved, many=True, context={'request': request}).data)
 
 
 class SavedTenderActionView(APIView):
@@ -948,7 +987,7 @@ class SavedTenderActionView(APIView):
         )
         if not created:
             return Response({'detail': 'Tender is already saved.'}, status=409)
-        return Response(SavedTenderSerializer(saved).data, status=201)
+        return Response(SavedTenderSerializer(saved, context={'request': request}).data, status=201)
 
     def delete(self, request, tender_id):
         deleted, _ = InvestorSavedTender.objects.filter(
@@ -1083,7 +1122,7 @@ class InvestorRegistrationPaymentListView(APIView):
                 'has_application_draft': registration.has_application_draft,
                 'boq': _tender_boq_payload(registration.tender, request),
                 'attachments': PublicTenderAttachmentSerializer(
-                    registration.tender.attachments.all(),
+                    sorted(registration.tender.attachments.all(), key=lambda item: item.pk),
                     many=True,
                     context={'request': request},
                 ).data,
@@ -1326,7 +1365,7 @@ class ApplicationListView(APIView):
                 'deadline': bid.tender.bid_submission_deadline,
                 'boq': _tender_boq_payload(bid.tender, request),
                 'attachments': PublicTenderAttachmentSerializer(
-                    bid.tender.attachments.all(),
+                    sorted(bid.tender.attachments.all(), key=lambda item: item.pk),
                     many=True,
                     context={'request': request},
                 ).data,
@@ -1466,9 +1505,10 @@ class InvestorApplicationDraftView(APIView):
             'declarations': declarations,
             'terms_accepted': data.get('terms_accepted', False),
         }
+        if 'boq_submission_method' in data or boq_data is not None:
+            saved_data['boq_submission_method'] = submission_method
         if boq_data is not None:
             saved_data['boq'] = boq_data
-            saved_data['boq_submission_method'] = submission_method
         if (
             submission_method == 'upload'
             and 'boq' in data
@@ -1504,7 +1544,16 @@ class InvestorApplicationDraftDocumentView(APIView):
         category = str(request.data.get('category', '')).strip()
         is_boq_upload = category == BOQ_UPLOAD_CATEGORY
         is_additional = category == ADDITIONAL_DOCUMENT_CATEGORY
-        if category not in required_documents and not is_boq_upload and not is_additional:
+        standard_bid_categories = {
+            'Technical Proposal / Bid Document',
+            'Eligibility & Experience Proof',
+        }
+        if (
+            category not in required_documents
+            and category not in standard_bid_categories
+            and not is_boq_upload
+            and not is_additional
+        ):
             return Response({'detail': 'Choose a document required by this tender.'}, status=400)
         uploaded = request.FILES.get('file')
         if not uploaded:
@@ -1515,13 +1564,25 @@ class InvestorApplicationDraftDocumentView(APIView):
             return Response({'detail': error.detail}, status=400)
         normalized_boq = None
         if is_boq_upload:
-            if not str(uploaded.name or '').lower().endswith('.xlsx'):
-                return Response({'detail': 'Upload the completed NLETA BOQ as an .xlsx workbook.'}, status=400)
+            filename_lower = str(uploaded.name or '').lower()
+            if not filename_lower.endswith(('.pdf', '.xls', '.xlsx', '.doc', '.docx', '.csv')):
+                return Response({
+                    'detail': 'Upload the completed BOQ as PDF, Excel (.xls/.xlsx), Word or CSV.',
+                }, status=400)
             template = TenderBOQ.objects.filter(tender=tender).first()
-            if template is None:
+            uploaded_tender_boq = find_uploaded_tender_attachment(tender, doc_type='boq')
+            if template is None and uploaded_tender_boq is None:
                 return Response({'detail': 'The published BOQ is not available for this tender.'}, status=409)
-            uploaded_boq = parse_tender_boq_workbook(uploaded, tender, template)
-            normalized_boq = validate_boq_draft(template, uploaded_boq)
+            if template is not None and template.generated_workbook and filename_lower.endswith('.xlsx'):
+                if uploaded_tender_boq is None:
+                    uploaded_boq = parse_tender_boq_workbook(uploaded, tender, template)
+                    normalized_boq = validate_boq_draft(template, uploaded_boq)
+                else:
+                    try:
+                        uploaded_boq = parse_tender_boq_workbook(uploaded, tender, template)
+                        normalized_boq = validate_boq_draft(template, uploaded_boq)
+                    except DRFValidationError:
+                        normalized_boq = None
         try:
             stored = upload_supabase_private_file(
                 uploaded,
@@ -1573,11 +1634,15 @@ class InvestorApplicationDraftDocumentView(APIView):
             except (URLError, OSError, TimeoutError, RuntimeError):
                 logger.exception('Could not remove the replaced Investor application draft document.')
         if is_boq_upload:
-            draft.data = {
+            next_data = {
                 **draft.data,
-                'boq': normalized_boq,
                 'boq_submission_method': 'upload',
             }
+            if normalized_boq is not None:
+                next_data['boq'] = normalized_boq
+            else:
+                next_data.pop('boq', None)
+            draft.data = next_data
             draft.save(update_fields=['data', 'updated_at'])
         return Response({
             'id': document.id,
@@ -1697,28 +1762,46 @@ class ApplyTenderView(APIView):
             }, status=400)
 
         boq_template = TenderBOQ.objects.select_for_update().filter(tender=tender).first()
+        uploaded_tender_boq = find_uploaded_tender_attachment(tender, doc_type='boq')
         submitted_boq_data = None
         submission_method = ''
         original_workbook_path = ''
         original_workbook_name = ''
-        if boq_template is not None:
-            if draft is None or not isinstance(draft_data.get('boq'), dict):
-                return Response({'detail': 'Complete the tender BOQ before submitting the application.'}, status=400)
-            submission_method = draft_data.get('boq_submission_method', 'portal')
-            uploaded_boq = draft.documents.filter(category=BOQ_UPLOAD_CATEGORY).first()
-            if submission_method == 'upload' and uploaded_boq is None:
-                return Response({'detail': 'Upload the completed BOQ workbook before submitting.'}, status=400)
-            if submission_method == 'portal' and uploaded_boq is not None:
-                return Response({
-                    'detail': 'Remove the uploaded workbook or choose the workbook upload method before submitting.'
-                }, status=400)
-            if not isinstance(submission_method, str) or submission_method not in {'portal', 'upload'}:
-                return Response({'detail': 'Choose an available BOQ submission method.'}, status=400)
-            normalized_boq = validate_boq_draft(boq_template, draft_data['boq'])
-            submitted_boq_data = calculate_boq_total(boq_template, normalized_boq)
+        if boq_template is not None or uploaded_tender_boq is not None:
+            uploaded_boq = draft.documents.filter(category=BOQ_UPLOAD_CATEGORY).first() if draft else None
             if uploaded_boq is not None:
+                submission_method = draft_data.get('boq_submission_method', 'upload')
+                if not isinstance(submission_method, str) or submission_method not in {'portal', 'upload'}:
+                    return Response({'detail': 'Choose an available BOQ submission method.'}, status=400)
+                if submission_method == 'portal':
+                    return Response({
+                        'detail': 'Remove the uploaded workbook or choose the workbook upload method before submitting.'
+                    }, status=400)
                 original_workbook_path = uploaded_boq.file.name
                 original_workbook_name = uploaded_boq.original_filename or uploaded_boq.title
+                if boq_template is not None and isinstance(draft_data.get('boq'), dict):
+                    normalized_boq = validate_boq_draft(boq_template, draft_data['boq'])
+                    submitted_boq_data = calculate_boq_total(boq_template, normalized_boq)
+                else:
+                    submitted_boq_data = {
+                        'contract_number': boq_template.contract_number if boq_template else '',
+                        'pricing_fields': [],
+                        'items': [],
+                        'remarks': '',
+                        'submission_method': 'uploaded_file',
+                        'filename': original_workbook_name,
+                        'total': '0.00',
+                    }
+            else:
+                if draft is None or boq_template is None or not isinstance(draft_data.get('boq'), dict):
+                    return Response({'detail': 'Complete and upload the tender BOQ before submitting the application.'}, status=400)
+                submission_method = draft_data.get('boq_submission_method', 'portal')
+                if submission_method == 'upload':
+                    return Response({'detail': 'Upload the completed BOQ workbook before submitting.'}, status=400)
+                if not isinstance(submission_method, str) or submission_method not in {'portal', 'upload'}:
+                    return Response({'detail': 'Choose an available BOQ submission method.'}, status=400)
+                normalized_boq = validate_boq_draft(boq_template, draft_data['boq'])
+                submitted_boq_data = calculate_boq_total(boq_template, normalized_boq)
 
         bid_reference = generate_unique_bid_reference(Bid)
         bid = Bid.objects.create(
@@ -2049,6 +2132,17 @@ class InvestorSubmittedBOQWorkbookView(APIView):
             return Response({'detail': 'Submitted BOQ workbook not found.'}, status=404)
         if not financial.original_workbook_path:
             return Response({'detail': 'This application was completed in the in-app BOQ editor.'}, status=404)
+        from django.core.files.storage import default_storage
+        from django.http import FileResponse
+        try:
+            if default_storage.exists(financial.original_workbook_path):
+                return FileResponse(
+                    default_storage.open(financial.original_workbook_path, 'rb'),
+                    as_attachment=True,
+                    filename=financial.original_workbook_name or f'submitted-boq-{bid_id}',
+                )
+        except (FileNotFoundError, OSError):
+            logger.exception('Could not read local submitted BOQ workbook.')
         try:
             signed_url = create_supabase_signed_url(
                 financial.original_workbook_path,
@@ -2200,6 +2294,8 @@ class InvestorBidHistoryView(APIView):
             'tender',
             'tender__organisation',
             'tender__award',
+        ).prefetch_related(
+            'tender__attachments',
         ).annotate(
             has_boq=Exists(TenderBOQ.objects.filter(tender_id=OuterRef('tender_id'))),
             has_financial_bid=Exists(FinancialBid.objects.filter(bid_id=OuterRef('pk'))),
@@ -2208,6 +2304,7 @@ class InvestorBidHistoryView(APIView):
             'bid_reference',
             'status',
             'submission_time',
+            'tender_id',
             'tender__tender_reference',
             'tender__tender_title',
             'tender__bid_submission_start',
@@ -2262,11 +2359,17 @@ class InvestorBidHistoryView(APIView):
             rows.append({
                 'id': bid.pk,
                 'bid_reference': bid.bid_reference,
+                'tender_id': bid.tender_id,
                 'tender_reference': bid.tender.tender_reference,
                 'tender_title': bid.tender.tender_title,
                 'organisation_name': bid.tender.organisation.organisation_name,
                 'registration_deadline': bid.tender.bid_submission_start,
                 'has_boq': bid.has_boq,
+                'attachments': PublicTenderAttachmentSerializer(
+                    sorted(bid.tender.attachments.all(), key=lambda item: item.pk),
+                    many=True,
+                    context={'request': request},
+                ).data,
                 'status': bid.status,
                 'submission_time': bid.submission_time,
                 'tracking': tracking,

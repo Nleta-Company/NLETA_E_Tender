@@ -284,3 +284,71 @@
     line-height: 1.4;
   }
 }
+
+.boq-uploaded-body {
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  background: #e8edf3;
+  padding: 12px;
+}
+
+.boq-uploaded-frame {
+  width: 100%;
+  flex: 1 1 auto;
+  min-height: 460px;
+  border: 1px solid #d2dbe6;
+  border-radius: 6px;
+  background: #fff;
+}
+
+.boq-uploaded-card {
+  margin: auto;
+  max-width: 480px;
+  display: grid;
+  justify-items: center;
+  gap: 10px;
+  padding: 28px 24px;
+  border: 1px solid #d5dee8;
+  border-radius: 8px;
+  background: #fff;
+  color: #4b5e73;
+  text-align: center;
+}
+
+.boq-uploaded-card svg {
+  width: 40px;
+  height: 40px;
+  color: #123a73;
+}
+
+.boq-uploaded-card strong {
+  color: #123a73;
+  font-size: 15px;
+}
+
+.boq-uploaded-card span {
+  font-size: 12px;
+}
+
+.boq-uploaded-download-btn {
+  margin-top: 6px;
+  min-height: 36px;
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 0 14px;
+  border: 1px solid #123a73;
+  border-radius: 5px;
+  background: #123a73;
+  color: #fff;
+  font-size: 12px;
+  font-weight: 700;
+  text-decoration: none;
+  cursor: pointer;
+}
+
+.boq-uploaded-download-btn:hover {
+  background: #092b5b;
+  color: #fff;
+}

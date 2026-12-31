@@ -1235,9 +1235,23 @@ class InvestorPanelTests(TestCase):
             client.post(f'/api/investor/tenders/{self.tender.pk}/apply/', {}, format='json').status_code,
             409,
         )
+        organisation_client = self.client_for(self.organisation_owner)
+        financial_evaluation = organisation_client.get(
+            f'/api/organisation/tenders/{self.tender.pk}/financial-evaluation/',
+        )
+        self.assertEqual(financial_evaluation.status_code, 200)
+        self.assertFalse(financial_evaluation.data['financial_opened'])
+        self.assertFalse(financial_evaluation.data['opening_allowed'])
+        self.assertEqual(financial_evaluation.data['comparative_statement'], [])
+        self.assertEqual(financial_evaluation.data['eligible_bidders'][0]['opening_status'], 'sealed')
+        self.assertNotIn('quoted_amount', financial_evaluation.data['eligible_bidders'][0])
+        self.assertNotIn('boq_data', financial_evaluation.data['eligible_bidders'][0])
+        self.assertNotIn('275.00', str(financial_evaluation.data))
         self.assertEqual(
-            self.client_for(self.organisation_owner).get(
-                f'/api/organisation/tenders/{self.tender.pk}/financial-evaluation/',
+            organisation_client.post(
+                f'/api/organisation/tenders/{self.tender.pk}/financial-bids/open/',
+                {},
+                format='json',
             ).status_code,
             409,
         )
@@ -1364,6 +1378,43 @@ class InvestorPanelTests(TestCase):
             )
         self.assertEqual(organisation_download.status_code, 302)
         self.assertEqual(organisation_download['Location'], 'https://storage.example/opened')
+
+    def test_uploaded_filled_pdf_boq_submits_cleanly_for_organisation_boq_attachment(self):
+        self.create_verified_company_profile(self.investor)
+        self.approve_tender_registration()
+        TenderAttachment.objects.create(
+            tender=self.tender,
+            title='Bill of Quantities (BOQ) / Price Schedule',
+            category='BOQ',
+            file=SimpleUploadedFile('org-boq.pdf', b'%PDF-1.4 org-boq', content_type='application/pdf'),
+        )
+        client = self.client_for(self.investor)
+        saved = client.patch(
+            f'/api/investor/tenders/{self.tender.pk}/application-draft/',
+            {'data': {'declarations': {}, 'terms_accepted': True, 'boq_submission_method': 'upload'}},
+            format='json',
+        )
+        self.assertEqual(saved.status_code, 200, saved.data)
+
+        stored_path = f'investor/{self.investor.pk}/application-drafts/{self.tender.pk}/financial-boq/filled-boq.pdf'
+        with patch('investor.views.upload_supabase_private_file', return_value=stored_path):
+            uploaded = client.post(
+                f'/api/investor/tenders/{self.tender.pk}/application-draft/documents/',
+                {
+                    'category': 'financial_boq',
+                    'title': 'filled-boq.pdf',
+                    'file': SimpleUploadedFile('filled-boq.pdf', b'%PDF-1.4 filled-boq', content_type='application/pdf'),
+                },
+                format='multipart',
+            )
+        self.assertEqual(uploaded.status_code, 201, uploaded.data)
+        submitted = client.post(f'/api/investor/tenders/{self.tender.pk}/apply/', {}, format='json')
+        self.assertEqual(submitted.status_code, 201, submitted.data)
+        bid = Bid.objects.get(pk=submitted.data['id'])
+        financial = FinancialBid.objects.get(bid=bid)
+        self.assertEqual(financial.original_workbook_path, stored_path)
+        self.assertEqual(financial.original_workbook_name, 'filled-boq.pdf')
+        self.assertEqual(financial.boq_data.get('submission_method'), 'uploaded_file')
 
     @override_settings(
         EMAIL_BACKEND='django.core.mail.backends.locmem.EmailBackend',

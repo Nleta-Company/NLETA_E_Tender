@@ -101,9 +101,12 @@ from .tender_documents import (
     TenderDocumentStorageError,
     build_tender_document_snapshot,
     ensure_issued_tender_document,
+    find_uploaded_tender_attachment,
     latest_tender_document_version,
+    read_tender_attachment_bytes,
     read_tender_document_version,
     render_tender_document_pdf,
+    tender_attachment_response,
     tender_document_response,
 )
 from investor.models import InvestorSavedTender
@@ -569,7 +572,7 @@ class DashboardView(APIView):
 
     def get(self, request):
         profile = get_profile(request)
-        tenders = Tender.objects.filter(organisation=profile).select_related('boq')
+        tenders = Tender.objects.filter(organisation=profile).select_related('boq').prefetch_related('attachments', 'equipment').select_related('boq')
         status_counts = tenders.values('status').annotate(count=Count('id'))
         counts = {row['status']: row['count'] for row in status_counts}
         return Response({
@@ -611,7 +614,7 @@ class TenderListCreateView(APIView):
     def get(self, request):
         profile = get_profile(request)
         status_filter = request.query_params.get('status')
-        tenders = Tender.objects.filter(organisation=profile)
+        tenders = Tender.objects.filter(organisation=profile).select_related('boq').prefetch_related('attachments', 'equipment')
         if status_filter:
             tenders = tenders.filter(status=status_filter)
         return Response(TenderSerializer(tenders.order_by('-updated_at'), many=True, context={'request': request}).data)
@@ -677,7 +680,7 @@ class TenderDetailView(APIView):
 
     def get_tender(self, request, tender_id):
         profile = get_profile(request)
-        tender = Tender.objects.select_related('organisation', 'boq').filter(
+        tender = Tender.objects.select_related('organisation', 'boq').prefetch_related('attachments', 'equipment').filter(
             pk=tender_id,
             organisation=profile,
         ).first()
@@ -769,6 +772,42 @@ class TenderDocumentView(APIView):
             return Response({'detail': 'Tender not found.'}, status=404)
 
         download = parse_boolean(request.query_params.get('download', False))
+        attachment_id = request.query_params.get('attachment_id')
+        doc_type = (request.query_params.get('doc') or '').strip().lower()
+        source = (request.query_params.get('source') or '').strip().lower()
+        if attachment_id:
+            attachment = find_uploaded_tender_attachment(tender, attachment_id=attachment_id)
+            if attachment is None:
+                return Response({'detail': 'Uploaded tender document not found.'}, status=404)
+            try:
+                file_bytes = read_tender_attachment_bytes(attachment, download=download)
+            except TenderDocumentStorageError:
+                raise
+            except (URLError, OSError, TimeoutError, ValueError):
+                logger.exception('Could not read uploaded tender attachment from private storage.')
+                return Response(
+                    {'detail': 'The uploaded tender document is temporarily unavailable.'},
+                    status=502,
+                )
+            return tender_attachment_response(file_bytes, tender, attachment, download=download)
+
+        if source != 'generated':
+            uploaded_attachment = find_uploaded_tender_attachment(tender, doc_type=doc_type)
+            if uploaded_attachment is not None:
+                try:
+                    file_bytes = read_tender_attachment_bytes(uploaded_attachment, download=download)
+                except TenderDocumentStorageError:
+                    raise
+                except (URLError, OSError, TimeoutError, ValueError):
+                    logger.exception('Could not read uploaded tender attachment from private storage.')
+                    return Response(
+                        {'detail': 'The uploaded tender document is temporarily unavailable.'},
+                        status=502,
+                    )
+                return tender_attachment_response(file_bytes, tender, uploaded_attachment, download=download)
+            if doc_type:
+                return Response({'detail': 'Requested uploaded tender document was not found.'}, status=404)
+
         version = latest_tender_document_version(tender)
         issued_statuses = {
             Tender.Status.PUBLISHED,
@@ -2361,6 +2400,16 @@ class OrganisationSubmittedBOQWorkbookView(APIView):
             return Response({'detail': 'Opened submitted BOQ workbook not found.'}, status=404)
         if not financial.original_workbook_path:
             return Response({'detail': 'This application was completed in the in-app BOQ editor.'}, status=404)
+        from django.core.files.storage import default_storage
+        try:
+            if default_storage.exists(financial.original_workbook_path):
+                return FileResponse(
+                    default_storage.open(financial.original_workbook_path, 'rb'),
+                    as_attachment=True,
+                    filename=financial.original_workbook_name or f'submitted-boq-{bid_id}',
+                )
+        except (FileNotFoundError, OSError):
+            logger.exception('Could not read local opened BOQ workbook.')
         try:
             signed_url = create_supabase_signed_url(
                 financial.original_workbook_path,
@@ -2595,7 +2644,7 @@ class ReportsView(APIView):
 
     def get(self, request):
         profile = get_profile(request)
-        tenders = Tender.objects.filter(organisation=profile)
+        tenders = Tender.objects.filter(organisation=profile).select_related('boq').prefetch_related('attachments', 'equipment')
         bids = Bid.objects.filter(tender__organisation=profile)
         payments = TenderPayment.objects.filter(organisation=profile)
         contracts = Contract.objects.filter(tender__organisation=profile)
@@ -3011,8 +3060,14 @@ class PrivateFileView(APIView):
                 has_interest = (
                     Bid.objects.filter(tender=tender, bidder=request.user).exists()
                     or InvestorSavedTender.objects.filter(tender=tender, investor=request.user).exists()
+                    or InvestorTenderRegistration.objects.filter(tender=tender, investor=request.user).exists()
                 )
-                is_public = tender.status in {Tender.Status.PUBLISHED, Tender.Status.ACTIVE}
+                is_public = tender.status in {
+                    Tender.Status.PUBLISHED,
+                    Tender.Status.ACTIVE,
+                    Tender.Status.CLOSED,
+                    Tender.Status.AWARDED,
+                }
                 if not (is_public or has_interest):
                     return Response({'detail': 'Document access denied.'}, status=403)
             elif category == 'bid-document':
@@ -3051,6 +3106,7 @@ class PrivateFileView(APIView):
         object_name = str(file_field.name)
         download = parse_boolean(request.query_params.get('download', False))
         inline = parse_boolean(request.query_params.get('inline', False))
+        stream = parse_boolean(request.query_params.get('stream', False))
         try:
             if file_field.storage.exists(object_name):
                 return FileResponse(file_field.open('rb'), as_attachment=download or not inline)
@@ -3068,5 +3124,27 @@ class PrivateFileView(APIView):
             logger.exception('Could not create a signed URL for an Organisation private document.')
             return Response({'detail': 'Document preview is temporarily unavailable.'}, status=502)
         if signed_url:
+            if stream:
+                import mimetypes
+                from pathlib import PurePath
+                from urllib.request import urlopen
+                from django.http import HttpResponse
+                from django.utils.http import content_disposition_header
+
+                try:
+                    with urlopen(signed_url, timeout=20) as storage_response:
+                        if storage_response.status < 200 or storage_response.status >= 300:
+                            return Response({'detail': 'Document preview is temporarily unavailable.'}, status=502)
+                        content = storage_response.read()
+                except (URLError, OSError, TimeoutError, ValueError):
+                    logger.exception('Could not stream an Organisation private document.')
+                    return Response({'detail': 'Document preview is temporarily unavailable.'}, status=502)
+                content_type, _ = mimetypes.guess_type(object_name)
+                filename = PurePath(object_name.replace('\\', '/')).name or 'document'
+                http_response = HttpResponse(content, content_type=content_type or 'application/octet-stream')
+                http_response['Content-Disposition'] = content_disposition_header(download or not inline, filename)
+                http_response['Cache-Control'] = 'private, no-store'
+                http_response['X-Content-Type-Options'] = 'nosniff'
+                return http_response
             return HttpResponseRedirect(signed_url)
         return Response({'detail': 'Document preview is temporarily unavailable.'}, status=502)
