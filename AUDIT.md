@@ -5,8 +5,15 @@
 This is the project-wide engineering change log. Backend authentication and database work is documented in detail below; append an entry here for every future code, configuration, migration, or dependency change, including small fixes.
 
 **Timezone:** Asia/Kolkata (IST, UTC+05:30).  
-**Last updated:** 2026-12-30.
+**Last updated:** 2026-12-31.
 **Security:** Never add passwords, OTP values, SMTP credentials, database URLs, secret keys, or personal account data to this log.
+
+### 2026-12-31 01:30 IST — Fix Step 1 select value display on Create Tender
+
+- **Root cause:** In `frontend/src/Organisation/pages/CreateNewTenderPage.jsx`, `<form>` listened to both `onInput={markFormChanged}` and `onChange={markFormChanged}`. In Chromium + React 19, selecting an option in a `<select>` dispatches a native `input` event before `change`. `onInput` triggered `setFormRevision` before the controlled `<select>`'s own `onChange` updated `organisationDetails`, causing React to reconcile the controlled `<select>` back to its empty `""` placeholder before `change` arrived.
+- **Fix:** Removed the redundant `onInput={markFormChanged}` handler on `<form>` while keeping React's unified `onChange={markFormChanged}` (which handles text inputs, textareas, checkboxes, and selects in the same event batch), and separated the `City / District` custom-entry wrapper from `<label>` (`div.organisation-field`) so the manual `<input>` and `<select>` do not share one `<label>` element.
+- **Validation:** Vite production build passed (`787 modules transformed`). Headless Chrome verification against the built app confirmed selecting `Organisation Type` (`rwa` / `RWA / Housing Society`), `State`, and `City / District` immediately displays the selected option, populates state districts, persists across reload, and preserves Step 2 live typing/auto-save to `localStorage`.
+- **Files changed:** `frontend/src/Organisation/pages/CreateNewTenderPage.jsx`, `AUDIT.md`.
 
 ### 2026-12-30 — Migrate local Django database to the new Supabase project
 

@@ -954,7 +954,6 @@ export default function CreateNewTenderPage() {
           ref={formRef}
           noValidate
           onSubmit={goNext}
-          onInput={markFormChanged}
           onChange={markFormChanged}
         >
           <section className="organisation-form-section">
@@ -965,8 +964,10 @@ export default function CreateNewTenderPage() {
 
             <div className="organisation-form-step organisation-profile-summary-step" hidden={step !== 0}>
               <div className="organisation-tender-create-grid">
-                {organisationFields.map(({ label, name, type, placeholder, maxLength }) => (
-                  <label className="organisation-field" key={label}>
+                {organisationFields.map(({ label, name, type, placeholder, maxLength }) => {
+                  const Wrapper = type === 'district' ? 'div' : 'label';
+                  return (
+                  <Wrapper className="organisation-field" key={label}>
                     <span>{label} <span className="organisation-required-asterisk" aria-hidden="true">*</span></span>
                     {type === 'select' ? (
                       <select
@@ -1002,6 +1003,7 @@ export default function CreateNewTenderPage() {
                     ) : type === 'district' ? (
                       <>
                         <select
+                          aria-label={label}
                           name={isCustomDistrict ? 'district_choice' : name}
                           value={isCustomDistrict ? '__other__' : organisationDetails[name]}
                           required={!isCustomDistrict}
@@ -1023,6 +1025,7 @@ export default function CreateNewTenderPage() {
                         </select>
                         {isCustomDistrict && (
                           <input
+                            aria-label={`${label} (manual entry)`}
                             name={name}
                             type="text"
                             maxLength={100}
@@ -1045,8 +1048,9 @@ export default function CreateNewTenderPage() {
                         onChange={(event) => updateOrganisationDetail(name, event.target.value)}
                       />
                     )}
-                  </label>
-                ))}
+                  </Wrapper>
+                  );
+                })}
               </div>
               {!organisationDocumentsComplete && (
                 <p className="organisation-profile-summary-warning" role="status">
